@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="StravaGPX" version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+ <metadata>
+  <time>2026-09-20T15:25:03Z</time>
+ </metadata>
+ <trk>
+  <name>Sprint nach dem Training</name>
+  <type>running</type>
+  <trkseg>
+   <trkpt lat="52.2719440" lon="10.4628630">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:03Z</time>
+   </trkpt>
+   <trkpt lat="52.2720270" lon="10.4632060">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:04Z</time>
+   </trkpt>
+   <trkpt lat="52.2720650" lon="10.4633640">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:05Z</time>
+   </trkpt>
+   <trkpt lat="52.2720950" lon="10.4634870">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:06Z</time>
+   </trkpt>
+   <trkpt lat="52.2721140" lon="10.4635930">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:07Z</time>
+   </trkpt>
+   <trkpt lat="52.2721370" lon="10.4637000">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:08Z</time>
+   </trkpt>
+   <trkpt lat="52.2721570" lon="10.4637980">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:09Z</time>
+   </trkpt>
+   <trkpt lat="52.2721750" lon="10.4638840">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:10Z</time>
+   </trkpt>
+   <trkpt lat="52.2721960" lon="10.4639800">
+    <ele>77.5</ele>
+    <time>2026-09-20T15:25:11Z</time>
+   </trkpt>
+   <trkpt lat="52.2722210" lon="10.4640850">
+    <ele>77.5</ele>
+    <time>2026-09-20T15:25:12Z</time>
+   </trkpt>
+   <trkpt lat="52.2722500" lon="10.4642030">
+    <ele>77.5</ele>
+    <time>2026-09-20T15:25:13Z</time>
+   </trkpt>
+   <trkpt lat="52.2722750" lon="10.4643130">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:14Z</time>
+   </trkpt>
+   <trkpt lat="52.2723000" lon="10.4644220">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:15Z</time>
+   </trkpt>
+   <trkpt lat="52.2723230" lon="10.4645270">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:16Z</time>
+   </trkpt>
+   <trkpt lat="52.2723420" lon="10.4646260">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:17Z</time>
+   </trkpt>
+   <trkpt lat="52.2723640" lon="10.4647220">
+    <ele>77.4</ele>
+    <time>2026-09-20T15:25:18Z</time>
+   </trkpt>
+   <trkpt lat="52.2723860" lon="10.4648080">
+    <ele>77.3</ele>
+    <time>2026-09-20T15:25:19Z</time>
+   </trkpt>
+   <trkpt lat="52.2724040" lon="10.4648880">
+    <ele>77.3</ele>
+    <time>2026-09-20T15:25:20Z</time>
+   </trkpt>
+   <trkpt lat="52.2724210" lon="10.4649730">
+    <ele>77.2</ele>
+    <time>2026-09-20T15:25:21Z</time>
+   </trkpt>
+   <trkpt lat="52.2724390" lon="10.4650620">
+    <ele>77.2</ele>
+    <time>2026-09-20T15:25:22Z</time>
+   </trkpt>
+  </trkseg>
+ </trk>
+</gpx>
