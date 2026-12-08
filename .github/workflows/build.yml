@@ -1,0 +1,63 @@
+# Rebuilds the Strava-Bilanz page whenever activity files, config or pipeline change.
+# Activity files can be uploaded anywhere in the repo: after the build they are moved to
+# activities/ as "YYYY-MM-DD <name>", and recordings named "Fehler..." are removed.
+name: Build Strava-Bilanz
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.gpx"
+      - "**.GPX"
+      - "**.fit"
+      - "**.FIT"
+      - "**.zip"
+      - "config/**"
+      - "pipeline/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: build-site
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r pipeline/requirements.txt
+
+      - name: Build site
+        run: bash pipeline/build.sh
+
+      - name: Tidy activity files
+        run: |
+          [ -f pipeline/work/files.json ] || exit 0
+          cd pipeline && python3 tidy.py
+
+      - name: Commit page and tidied files
+        run: |
+          [ -f site/index.html ] || exit 0
+          cp site/index.html index.html
+          git config user.name "strava-bilanz-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "Rebuild Strava-Bilanz ($(date -u +%Y-%m-%d))"
+          git pull --rebase origin main
+          git push origin HEAD:main
