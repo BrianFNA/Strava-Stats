@@ -44,20 +44,41 @@ def parse_fit(p):
                     if f.name == 'sub_sport' and f.value is not None: sub = f.value
     return '', f'{sport}/{sub}', pts, 'fit'
 
-for p in sorted(glob.glob(os.path.join(UP, '**', '*'), recursive=True)):
+# Zip archives inside activities/ are unpacked first, so many files can be uploaded as one.
+import zipfile
+_unz = os.path.join('work', 'unzipped')
+for z in sorted(z for z in glob.glob(os.path.join(UP, '**', '*.zip'), recursive=True) if os.path.relpath(z, UP).split(os.sep)[0] not in ('.git', 'pipeline', 'site')):
+    with zipfile.ZipFile(z) as zf:
+        for m in zf.namelist():
+            if m.lower().endswith(('.gpx', '.fit')) and not m.startswith('__MACOSX'):
+                dst = os.path.join(_unz, os.path.basename(z)[:-4], os.path.basename(m))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with zf.open(m) as src, open(dst, 'wb') as out:
+                    out.write(src.read())
+
+_SKIP_DIRS = {'.git', 'pipeline', 'site', '.github', 'node_modules'}
+def _in_repo(p):
+    rel = os.path.relpath(p, UP).split(os.sep)
+    return rel[0] not in _SKIP_DIRS
+_files = [p for p in glob.glob(os.path.join(UP, '**', '*'), recursive=True) if _in_repo(p)] + glob.glob(os.path.join(_unz, '**', '*'), recursive=True)
+meta = []   # one entry per activity file in the repo, used by tidy.py
+for p in sorted(_files, key=os.path.basename):
     fn = os.path.basename(p)
     if not fn.lower().endswith(('.gpx', '.fit')):
         continue
-    m = re.search(r'(\d+)\.(gpx|fit)$', fn, re.I)
-    sid = m.group(1) if m else hashlib.sha1(open(p, 'rb').read()).hexdigest()[:12]
+    # Stable id from the file content, so renaming a file does not change its id
+    sid = hashlib.sha1(open(p, 'rb').read()).hexdigest()[:12]
     if p.lower().endswith('.gpx'):
         name, typ, pts, creator = parse_gpx(p)
     else:
         name, typ, pts, creator = parse_fit(p)
     pts.sort(key=lambda x: x[0])
+    in_zip = os.path.abspath(p).startswith(os.path.abspath(_unz))
     if name.strip().lower().startswith('fehler'):
-        print('SKIP', sid, name); continue
-    acts.append(dict(id=sid, file=fn, name=name, type=typ, pts=pts, creator=creator))
+        print('SKIP', sid, name)
+        if not in_zip: meta.append(dict(path=os.path.abspath(p), id=sid, status='error'))
+        continue
+    acts.append(dict(id=sid, file=fn, name=name, type=typ, pts=pts, creator=creator, path=None if in_zip else os.path.abspath(p)))
     print(sid, typ, repr(name), len(pts), datetime.fromtimestamp(pts[0][0]).isoformat() if pts else '-')
 
 # --- Drop duplicates: the same activity uploaded twice (e.g. watch original + corrected export).
@@ -80,8 +101,13 @@ for a in acts:
     dup = next((k for k in kept if _overlap(a, k)), None)
     if dup:
         print('DUPLICATE', a['file'], '-> kept', dup['file'])
+        if a['path']: meta.append(dict(path=a['path'], id=a['id'], status='duplicate', kept=dup['id']))
         continue
     kept.append(a)
 acts = sorted(kept, key=lambda a: a['pts'][0][0])
 
+for a in acts:
+    if a['path']: meta.append(dict(path=a['path'], id=a['id'], status='ok'))
+import json
+json.dump(meta, open('work/files.json', 'w'), ensure_ascii=False, indent=0)
 pickle.dump(acts, open('work/acts.pkl', 'wb'))
