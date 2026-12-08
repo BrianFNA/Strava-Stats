@@ -1,0 +1,7 @@
+{
+  "rules": [
+    {"cat": "Laufen", "from": "2026-12-01", "to": "2026-12-24", "name": "Adventskalender #{day}"}
+  ],
+  "dates": {},
+  "files": {}
+}

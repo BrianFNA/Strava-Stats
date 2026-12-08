@@ -1,0 +1,1365 @@
+<title>Brians Strava-Bilanz</title>
+<meta name="claude:search" content="Persönliches Sport-Dashboard mit allen Skate-, Lauf-, Wander- und Radaktivitäten: Kilometer, Bestzeiten, Jahresziel, Karte mit Heatmap und Jahresrückblick. Dunkles Nachthimmel-Design mit Laternen, alle Diagramme antippbar. Ähnlich einer Strava-Jahresstatistik.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: fixed night sky (stars + drifting fog) behind one 1120px column; hero = total + a row of street lamps (one per year, glow = km);
+   every chart mark opens a side sheet: list of activities -> activity detail. Deliberately single dark theme. */
+:root {
+  color-scheme: dark;
+  --sky-0: #050812;
+  --sky-1: #0b1222;
+  --panel: #0f1628;
+  --panel-2: #141d33;
+  --line: rgba(176, 196, 240, .12);
+  --line-2: rgba(176, 196, 240, .22);
+  --ink: #e9edf6;
+  --ink-2: #aab4c8;
+  --muted: #6f7b93;
+  --lamp: #f4c47e;
+  --lamp-glow: rgba(244, 180, 96, .55);
+  --fog: rgba(150, 168, 205, .10);
+  --c-skate: #c9822a;
+  --c-run: #4a86de;
+  --c-hike: #2a9e72;
+  --c-bike: #c062b6;
+  --display: "Big Shoulders Display", "Arial Narrow", system-ui, sans-serif;
+  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--sky-0); }
+body { background: var(--sky-0); color: var(--ink); font: 400 16px/1.55 var(--body); min-height: 100%; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+
+/* sky */
+.sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(120% 80% at 70% -10%, #13203d 0%, var(--sky-1) 40%, var(--sky-0) 100%); }
+.sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fog { position: absolute; left: -30%; right: -30%; height: 55vh; bottom: -12vh; pointer-events: none; filter: blur(30px); opacity: .9; }
+.fog.a { background: radial-gradient(40% 50% at 30% 60%, var(--fog), transparent 70%), radial-gradient(35% 45% at 75% 55%, rgba(150,168,205,.08), transparent 70%); animation: drift 70s linear infinite alternate; }
+.fog.b { bottom: -20vh; background: radial-gradient(45% 50% at 55% 55%, rgba(160,175,210,.09), transparent 70%), radial-gradient(30% 40% at 10% 50%, rgba(150,168,205,.07), transparent 70%); animation: drift 95s linear infinite alternate-reverse; }
+@keyframes drift { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+@media (prefers-reduced-motion: reduce) { .fog { animation: none; } }
+
+.wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 80px; display: grid; gap: 72px; }
+h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 800; letter-spacing: .005em; line-height: .95; text-wrap: balance; }
+h2 { font-size: clamp(2rem, 4.6vw, 2.8rem); }
+h3 { font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+p { margin: 0; }
+.eyebrow { font: 500 .74rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--ink-2); max-width: 62ch; }
+.num { font-variant-numeric: tabular-nums; }
+section { display: grid; gap: 20px; min-width: 0; }
+.head { display: grid; gap: 10px; }
+
+/* hero */
+.hero { display: grid; gap: 28px; padding-top: 24px; }
+.hero h1 { font-size: clamp(4.2rem, 15vw, 9.5rem); font-weight: 800; color: var(--ink); text-shadow: 0 0 40px rgba(244, 196, 126, .18); }
+.hero h1 small { font-size: .32em; color: var(--lamp); margin-left: .12em; letter-spacing: .02em; }
+.hero .who { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline; }
+.hero .who b { font: 600 1.15rem var(--body); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stats div { padding: 16px 0 14px; display: grid; gap: 2px; min-width: 0; }
+.stats div + div { padding-left: 18px; border-left: 1px solid var(--line); }
+.stats b { font: 800 clamp(1.9rem, 4vw, 2.6rem)/1 var(--display); }
+.stats span { color: var(--ink-2); font-size: .88rem; }
+
+/* lamps */
+.lamps { position: relative; }
+.lamps svg { display: block; width: 100%; height: auto; overflow: visible; }
+.lamps .lamp { cursor: pointer; }
+.lamps .lamp:hover .glow, .lamps .lamp:focus-visible .glow { opacity: 1; }
+.lamps text { font-family: var(--mono); font-size: 12px; fill: var(--ink-2); }
+.lamps text.y { font-family: var(--display); font-weight: 800; font-size: 22px; fill: var(--ink); }
+.cap { color: var(--muted); font-size: .85rem; }
+
+/* share */
+.share { display: grid; gap: 10px; }
+.share-bar { display: flex; gap: 3px; height: 10px; }
+.share-bar button { border: 0; padding: 0; height: 100%; cursor: pointer; border-radius: 2px; }
+.share-bar button:hover { filter: brightness(1.2); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: .88rem; color: var(--ink-2); }
+.legend button { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--ink-2); display: inline-flex; align-items: center; gap: 7px; }
+.legend button:hover { color: var(--ink); }
+.sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }
+
+/* panels */
+.panel { background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 20px; min-width: 0; }
+.panel .sub { color: var(--muted); font-size: .85rem; margin: 4px 0 14px; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--muted); font: 400 11px var(--mono); }
+.hit { cursor: pointer; }
+.tip { position: absolute; pointer-events: none; z-index: 5; background: #e9edf6; color: #0b1222; padding: 7px 10px; border-radius: 4px; font-size: .8rem; line-height: 1.35; white-space: nowrap; transform: translate(-50%, calc(-100% - 10px)); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+.tip small { color: #4b5671; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+/* category blocks */
+.cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cat { display: grid; gap: 16px; align-content: start; }
+.cat-top { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; }
+.cat-top h3 { font-size: 1.9rem; font-weight: 800; display: flex; gap: 10px; align-items: center; }
+.cat-top .km { font: 800 2.4rem/1 var(--display); }
+.cat-top .km small { font-size: .45em; color: var(--muted); margin-left: 3px; }
+.kv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
+.kv div { display: grid; gap: 1px; min-width: 0; }
+.kv b { font: 600 1.1rem/1.2 var(--body); font-variant-numeric: tabular-nums; }
+.kv span { font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+.rows { display: grid; }
+.rows button { display: grid; grid-template-columns: 7.2em 5.6em 6.4em minmax(0, 1fr); gap: 10px; align-items: baseline; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 4px; cursor: pointer; font-size: .88rem; color: var(--ink); border-radius: 0; }
+.rows button:hover { background: rgba(244, 196, 126, .06); }
+.rows .l { color: var(--ink-2); }
+.rows .n { font-variant-numeric: tabular-nums; }
+.rows .w { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more { justify-self: start; background: none; border: 1px solid var(--line-2); color: var(--ink); border-radius: 999px; padding: 7px 14px; font-size: .85rem; cursor: pointer; }
+.legend button.more { border: 1px solid var(--line-2); padding: 7px 14px; color: var(--ink); }
+.more:hover { border-color: var(--lamp); color: var(--lamp); }
+
+/* 24h ranking */
+.rank { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rank button { text-align: left; background: rgba(244, 196, 126, .05); border: 1px solid rgba(244, 196, 126, .28); border-radius: 6px; padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; color: var(--ink); }
+.rank button:hover { border-color: var(--lamp); background: rgba(244, 196, 126, .1); }
+.rank .lbl { font: 500 .7rem var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.rank b { font: 800 2.1rem/1 var(--display); color: var(--lamp); }
+.rank b small { font-size: .5em; color: var(--ink-2); font-weight: 600; margin-left: 4px; }
+.rank .s { font-size: .8rem; color: var(--ink-2); }
+.rank-cap { font-size: .78rem; color: var(--muted); }
+.chk { display: grid; }
+.chk div { display: grid; grid-template-columns: 2.4em 1.4em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.chk .rk { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.chk .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chk .nm small { color: var(--muted); margin-left: 6px; }
+.chk .km { font-variant-numeric: tabular-nums; font-weight: 600; }
+.chk .ok { color: var(--c-hike); }
+.chk .beaten .nm, .chk .beaten .km { text-decoration: line-through; text-decoration-color: rgba(233, 237, 246, .45); color: var(--muted); }
+.chk .me { background: rgba(244, 196, 126, .1); border: 1px solid rgba(244, 196, 126, .45); border-radius: 4px; }
+.chk .me .nm, .chk .me .km { color: var(--lamp); font-weight: 600; }
+.chk .next { box-shadow: inset 2px 0 0 var(--lamp); }
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--lamp); }
+
+
+/* neue Bausteine */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; margin: 4px 0 16px; }
+.kpis div { display: grid; gap: 1px; min-width: 0; }
+.kpis b { font: 600 1.15rem/1.2 var(--body); font-variant-numeric: tabular-nums; }
+.kpis span { font-size: .76rem; color: var(--muted); }
+.tl { max-height: 560px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.tl-y { font: 600 1.4rem/1 var(--display, var(--body)); color: var(--lamp); margin: 14px 0 6px; position: sticky; top: 0; background: var(--panel); padding: 4px 0; }
+.tl-y:first-child { margin-top: 0; }
+.tl-i { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; width: 100%; text-align: left; background: none; border: 0; border-left: 1px solid var(--line-2); margin-left: 5px; padding: 8px 4px 8px 0; cursor: pointer; color: var(--ink); }
+.tl-i .dot { width: 11px; height: 11px; border-radius: 50%; margin-left: -6px; margin-top: 5px; border: 2px solid var(--panel); }
+.tl-i b { font-weight: 600; }
+.tl-i small { grid-column: 2; color: var(--muted); font-size: .82rem; }
+.tl-i .d { font: 400 .78rem var(--mono); color: var(--muted); padding-top: 3px; }
+.tl-i:hover b { color: var(--lamp); }
+.tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.more[aria-pressed="true"] { background: var(--lamp); color: #10131c; border-color: var(--lamp); }
+.pb { display: grid; gap: 0; }
+.pb-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
+.pb-row .h b { display: block; font-weight: 600; }
+.pb-row .h span { font-size: .8rem; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips button { display: grid; gap: 0; text-align: left; background: color-mix(in srgb, var(--panel) 60%, #1b2540); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; cursor: pointer; color: var(--ink); }
+.chips button:hover { border-color: var(--lamp); }
+.chips button.cur { border-color: var(--lamp); }
+.chips .n { font: 600 .92rem var(--mono); font-variant-numeric: tabular-nums; }
+.chips .s { font-size: .72rem; color: var(--muted); }
+.chips .imp { color: var(--c-hike); }
+.chips .arr { color: var(--muted); font-size: .8rem; }
+.years { display: flex; flex-wrap: wrap; gap: 12px; }
+.years button { display: grid; gap: 2px; text-align: left; min-width: 150px; flex: 1; background: color-mix(in srgb, var(--panel) 70%, #1d2440); border: 1px solid var(--line-2); border-radius: 6px; padding: 16px 18px; cursor: pointer; color: var(--ink); }
+.years button:hover { border-color: var(--lamp); }
+.years b { font: 800 2rem/1 var(--display, var(--body)); }
+.years span { font-size: .85rem; color: var(--muted); }
+.wcard { border: 1px solid var(--line-2); border-radius: 8px; padding: 18px; background: radial-gradient(120% 120% at 100% 0%, rgba(244,196,126,.10), transparent 60%), color-mix(in srgb, var(--panel) 80%, #182037); display: grid; gap: 6px; }
+.wcard .eyebrow { color: var(--lamp); }
+.wcard .big { font: 800 2.4rem/1 var(--display, var(--body)); }
+.wcard p { color: var(--ink-2); font-size: .92rem; }
+.wcard button.link { justify-self: start; background: none; border: 0; padding: 0; color: var(--lamp); cursor: pointer; font-size: .88rem; }
+.wbar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 70px; gap: 8px; align-items: center; font-size: .85rem; }
+.wbar i { display: block; height: 8px; border-radius: 4px; }
+.wbar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.recs { display: grid; gap: 0; }
+.recs button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 2px; cursor: pointer; color: var(--ink); }
+.recs button:first-child { border-top: 0; }
+.recs b { font: 600 1.05rem var(--mono); }
+.recs small { grid-column: 1 / -1; color: var(--muted); font-size: .8rem; }
+.heatleg { display: flex; gap: 10px 16px; flex-wrap: wrap; font-size: .82rem; color: var(--ink-2); margin-top: 10px; }
+.heatleg i { display: inline-block; width: 18px; height: 6px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+@media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pb-row { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+/* facts */
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.fact { background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; padding: 20px 20px 20px 0; display: grid; gap: 8px; align-content: start; color: var(--ink); min-width: 0; }
+.fact:nth-child(3n+2), .fact:nth-child(3n) { padding-left: 20px; border-left: 1px solid var(--line); }
+button.fact { cursor: pointer; }
+button.fact:hover b { color: var(--lamp); }
+.fact b { font: 800 2.2rem/1 var(--display); transition: color .2s; }
+.fact p { color: var(--ink-2); font-size: .92rem; }
+.fact .go { font: 500 .72rem var(--mono); color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+
+/* daily fact */
+.daily { position: relative; overflow: hidden; margin-top: 4px; border: 1px solid rgba(244, 196, 126, .35); border-radius: 8px; padding: 26px 28px; display: grid; gap: 12px;
+  background: radial-gradient(120% 140% at 100% 0%, rgba(244, 180, 96, .16), transparent 55%), color-mix(in srgb, var(--panel) 90%, transparent); }
+.daily-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.daily-top .eyebrow { color: var(--lamp); line-height: 1.5; }
+.daily-nav { display: flex; gap: 8px; }
+.daily-nav .icon-btn { font-size: 1.3rem; line-height: 1; }
+.daily b { font: 800 clamp(2.6rem, 7vw, 4.2rem)/1 var(--display); color: var(--ink); text-shadow: 0 0 30px rgba(244, 196, 126, .25); }
+.daily p { color: var(--ink-2); font-size: 1.08rem; max-width: 62ch; }
+.daily-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+
+/* map */
+#map { width: 100%; display: block; cursor: grab; touch-action: none; border-radius: 4px; }
+.zoombar { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.zoombar input[type=range] { flex: 1; min-width: 0; accent-color: var(--lamp); height: 28px; }
+.zoombar .icon-btn { font-size: 1.2rem; line-height: 1; }
+.zoombar .zv { min-width: 9.5em; text-align: right; color: var(--ink-2); font: 500 .8rem var(--mono); }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.presets .more { padding: 6px 12px; font-size: .82rem; }
+.map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 12px; }
+
+footer { color: var(--muted); font-size: .82rem; display: grid; gap: 6px; max-width: 80ch; }
+
+/* sheet */
+.scrim { position: fixed; inset: 0; z-index: 20; cursor: pointer; -webkit-tap-highlight-color: transparent; background: rgba(3, 5, 12, .55); backdrop-filter: blur(2px); }
+.sheet { position: fixed; z-index: 21; top: 0; right: 0; bottom: 0; width: min(480px, 100%); background: var(--panel); border-left: 1px solid var(--line-2); display: grid; grid-template-rows: auto minmax(0, 1fr); box-shadow: -20px 0 60px rgba(0, 0, 0, .5); padding-top: env(safe-area-inset-top, 0px); }
+.sheet-head { position: relative; z-index: 2; background: var(--panel); display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.sheet-head .t { flex: 1; min-width: 0; font: 500 .74rem var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { background: none; border: 1px solid var(--line-2); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: var(--ink); flex: none; }
+.icon-btn:hover { border-color: var(--lamp); color: var(--lamp); }
+.sheet-body { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 18px 18px calc(28px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 18px; align-content: start; }
+.sheet h3.big { font-size: 2.2rem; font-weight: 800; line-height: 1; }
+.meta { color: var(--ink-2); font-size: .9rem; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 10px; color: var(--ink-2); }
+.chip.night { border-color: rgba(244, 196, 126, .4); color: var(--lamp); }
+.list { display: grid; }
+.list button { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 11px 4px; cursor: pointer; }
+.list button:hover { background: rgba(244, 196, 126, .06); }
+.list .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .dt { grid-column: 2; font-size: .8rem; color: var(--muted); }
+.list .km { grid-row: 1 / span 2; grid-column: 3; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.list .km small { display: block; font-weight: 400; color: var(--muted); font-size: .78rem; }
+.list .sw { grid-row: 1 / span 2; }
+.sum { display: flex; gap: 18px; flex-wrap: wrap; color: var(--ink-2); font-size: .9rem; }
+.sum b { color: var(--ink); font-weight: 600; }
+.dgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 12px; }
+.dgrid div { display: grid; gap: 1px; min-width: 0; }
+.dgrid b { font: 800 1.55rem/1.05 var(--display); }
+.dgrid span { color: var(--muted); font-size: .76rem; }
+#mini { width: 100%; height: auto; display: block; border-radius: 4px; background: var(--sky-0); }
+.note { font-size: .82rem; color: var(--ink-2); border-left: 2px solid var(--lamp); padding-left: 10px; }
+.be { display: grid; }
+.be div { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 7px 0; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.be div span:first-child { color: var(--ink-2); }
+
+@media (max-width: 860px) {
+  .cats, .two { grid-template-columns: minmax(0, 1fr); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fact:nth-child(3n+2), .fact:nth-child(3n) { padding-left: 0; border-left: 0; }
+  .fact:nth-child(2n) { padding-left: 20px; border-left: 1px solid var(--line); }
+}
+@media (max-width: 560px) {
+  .wrap { padding-inline: 16px; gap: 56px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats div:nth-child(3) { padding-left: 0; border-left: 0; }
+  .stats div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .fact:nth-child(n) { padding-left: 0; border-left: 0; }
+  .rows button { grid-template-columns: 6.4em 5em minmax(0, 1fr); }
+  .rows button .p { display: none; }
+  .sheet { top: calc(env(safe-area-inset-top, 0px) + 48px); bottom: 0; height: auto; width: 100%; padding-top: 0; border-left: 0; border-top: 1px solid var(--line-2); border-radius: 14px 14px 0 0; }
+  .sheet-head .icon-btn { width: 44px; height: 44px; }
+  .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zoombar .zv { min-width: 0; font-size: .72rem; }
+}
+</style>
+
+<div class="sky" aria-hidden="true"><canvas id="stars"></canvas><div class="fog a"></div><div class="fog b"></div></div>
+
+<main class="wrap">
+  <header class="hero">
+    <span class="eyebrow" id="range"></span>
+    <h1 id="total"></h1>
+    <div class="who"><b>Brians Strava-Bilanz</b><span class="lede" id="lede"></span></div>
+    <div class="stats" id="stats"></div>
+    <div class="lamps" id="lamps"></div>
+    <p class="cap">Eine Laterne pro Jahr, je heller, desto mehr Kilometer. Antippen zeigt die Aktivitäten des Jahres.</p>
+    <div class="share">
+      <div class="share-bar" id="shareBar"></div>
+      <div class="legend" id="shareLegend"></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="head"><span class="eyebrow">Verlauf</span><h2>Kilometer pro Monat</h2></div>
+    <div class="panel"><div class="chart" id="monthly"></div><div class="legend" id="monthlyLegend" style="margin-top:12px"></div></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Kategorien</span><h2>Vier Sportarten, ein Board vorne</h2><p class="lede">Inliner zählen zum Skateboard. Bestzeiten sind die schnellsten Abschnitte innerhalb einer Aktivität. Jede Zeile öffnet die Aktivität.</p></div>
+    <div class="cats" id="cats"></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Ziele &amp; Meilensteine</span><h2>Wo du hinwillst, wo du herkommst</h2></div>
+    <div class="two">
+      <div class="panel"><h3 id="goalTitle"></h3><p class="sub" id="goalNote"></p><div class="kpis" id="goalKpis"></div><div class="tabs" id="goalZoom"><button class="more" data-z="0" aria-pressed="true">Ganzes Ziel</button><button class="more" data-z="1" aria-pressed="false">Herangezoomt</button></div><div class="chart" id="goal"></div><div class="legend" id="goalLegend" style="margin-top:12px"></div></div>
+      <div class="panel"><h3>Meilensteine</h3><p class="sub">Erste Male und runde Kilometer, automatisch aus deinen Aktivitäten. Antippen öffnet die Aktivität.</p><div class="tl" id="timeline"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Bestzeiten-Historie</span><h2>Wann welche Bestzeit gefallen ist</h2><p class="lede">Jede Distanz von der ersten Zeit bis zur aktuellen Bestzeit. Grün: um so viel schneller als die alte Bestzeit. Jede Zeit öffnet die Aktivität.</p></div>
+    <div class="panel"><div class="tabs" id="pbTabs"></div><div class="pb" id="pbHist"></div></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Entwicklung</span><h2>Über die Zeit</h2><p class="lede">Nur Skaten und Laufen, Wandern und Rad sind hier außen vor. Alles ist antippbar.</p></div>
+    <div class="panel"><h3>Form-Kurve</h3><p class="sub">Die letzten 12 Monate. Jeder Punkt zeigt die Kilometer der 4 Wochen davor. Steigt bei vielen Sessions, fällt in Pausen. Antippen zeigt die Aktivitäten dieser 4 Wochen.</p><div class="chart" id="form"></div></div>
+    <div class="two" style="margin-top:16px">
+      <div class="panel"><h3>Wie lang sind deine Skate-Sessions?</h3><p class="sub">Anzahl Sessions je Distanzklasse.</p><div class="chart" id="skateHist"></div></div>
+      <div class="panel"><h3>Wie lang sind deine Läufe?</h3><p class="sub">Anzahl Läufe je Distanzklasse.</p><div class="chart" id="runHist"></div></div>
+    </div>
+    <div class="panel" style="margin-top:16px"><h3>Tag für Tag</h3><p class="sub" id="calSub"></p><div class="chart" id="calendar"></div><div class="legend" id="calLegend" style="margin-top:12px"></div></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Gewohnheiten</span><h2>Wann du rausgehst</h2><p class="lede" id="nightLede"></p></div>
+    <div class="two">
+      <div class="panel"><h3>Kilometer nach Wochentag</h3><p class="sub" id="wdNote"></p><div class="chart" id="weekday"></div></div>
+      <div class="panel"><h3>Startzeiten</h3><p class="sub" id="hourNote"></p><div class="chart" id="hours"></div></div>
+    </div>
+    <div class="panel" style="margin-top:16px"><h3>Tag und Nacht</h3><p class="sub" id="dnNote"></p><div class="chart" id="daynight"></div><div class="legend" id="dnLegend" style="margin-top:12px"></div></div>
+    <div class="two" style="margin-top:16px">
+      <div class="panel"><h3>Anteil im Dunkeln je Monat</h3><p class="sub">Wie viel Prozent der Kilometer nach Sonnenuntergang und Dämmerung lagen, letzte 12 Monate.</p><div class="chart" id="nightShare"></div></div>
+      <div class="panel"><h3>Rekorde der Uhr</h3><p class="sub">Früheste, späteste und dunkelste Sessions.</p><div class="recs" id="clockRecs"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Fakten</span><h2>Was in den Spuren steckt</h2></div>
+    <div class="facts" id="facts"></div>
+    <div class="daily" id="daily">
+      <div class="daily-top"><span class="eyebrow" id="dailyDate"></span><div class="daily-nav"><button class="icon-btn" id="dailyPrev" aria-label="Fakt vom Vortag">‹</button><button class="icon-btn" id="dailyNext" aria-label="Fakt vom nächsten Tag">›</button></div></div>
+      <b id="dailyT"></b>
+      <p id="dailyX"></p>
+      <div class="daily-foot"><button class="more" id="dailyOpen" hidden>Aktivität öffnen</button><span class="cap" id="dailyN"></span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Unterwegs</span><h2>So weit bist du gekommen</h2><p class="lede" id="farLede"></p></div>
+    <div class="panel"><div class="chart" id="journey"></div><div class="kpis" id="farKpis" style="margin-top:16px"></div></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Jahresrückblick</span><h2>Deine Jahre im Rückblick</h2><p class="lede">Ein Rückblick pro Jahr: Kilometer, Highlights, neue Bestzeiten und Meilensteine.</p></div>
+    <div class="years" id="years"></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Spuren</span><h2>Alle Strecken, von der Innenstadt bis Mallorca</h2><p class="lede">Jede Aktivität als Lichtspur. Wo sich Wege oft überlagern, wird es heller. Mit dem Regler zoomen, ziehen zum Verschieben, auf eine Spur tippen öffnet sie. Die Heatmap zeigt, wie oft du wo langgekommen bist.</p></div>
+    <div class="panel">
+      <div class="tabs" id="mapModes"><button class="more" data-m="glow" aria-pressed="true">Lichtspuren</button><button class="more" data-m="heat" aria-pressed="false">Heatmap</button></div>
+      <canvas id="map" aria-label="Alle Strecken als Lichtspuren, zoom- und verschiebbar"></canvas>
+      <div class="zoombar">
+        <button class="icon-btn" id="zoomOut" aria-label="Herauszoomen">−</button>
+        <input type="range" id="zoom" min="0" max="1000" step="1" aria-label="Zoom">
+        <button class="icon-btn" id="zoomIn" aria-label="Hineinzoomen">+</button>
+        <span class="zv num" id="zoomVal"></span>
+      </div>
+      <div class="heatleg" id="heatLegend" hidden></div>
+      <div class="presets" id="mapPresets">
+        <button class="more" data-v="52.2625,10.5211,5">Innenstadt</button>
+        <button class="more" data-v="52.262,10.52,30">Braunschweig</button>
+        <button class="more" data-v="52.5,10.6,190">Bis Hamburg</button>
+        <button class="more" data-v="50.5,10.5,1050">Deutschland & Österreich</button>
+        <button class="more" data-v="46,9,2300">Bis Mallorca</button>
+      </div>
+      <div class="map-foot"><div class="legend" id="mapLegend"></div><span class="cap" id="mapNote"></span></div>
+    </div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-head">
+    <button class="icon-btn" id="sheetBack" aria-label="Zurück" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span class="t" id="sheetTitle"></span>
+    <button class="icon-btn" id="sheetClose" aria-label="Schließen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+</aside>
+
+<script id="data" type="application/json">__DATA__</script>
+<script id="ultra" type="application/json">__ULTRA__</script>
+<script id="dailyData" type="application/json">__DAILY__</script>
+<script>
+(() => {
+const ALL = JSON.parse(document.getElementById('data').textContent);
+const OK = ALL.filter(r => !r.broken);
+const BY = Object.fromEntries(ALL.map(r => [r.id, r]));
+const CATS = ['Skateboard', 'Laufen', 'Wandern & Gehen', 'Radfahren'];
+const CV = {'Skateboard': '--c-skate', 'Laufen': '--c-run', 'Wandern & Gehen': '--c-hike', 'Radfahren': '--c-bike'};
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const col = c => css(CV[c]);
+const de = (x, d = 0) => (x ?? 0).toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const hms = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+const hm = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
+const pace = (s, km) => { const p = Math.round(s / km); return `${Math.floor(p / 60)}:${String(p % 60).padStart(2, '0')}/km`; };
+const dDE = iso => { const [y, m, d] = iso.slice(0, 10).split('-'); return `${d}.${m}.${y}`; };
+const tOf = iso => iso.slice(11, 16);
+const MON = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const WDL = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const speedTxt = (r, s, km) => (r.cat === 'Laufen' || r.cat === 'Wandern & Gehen') ? pace(s, km) : `${de(km / (s / 3600), 1)} km/h`;
+
+// ---------- sky ----------
+function stars() {
+  const cv = document.getElementById('stars'), dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = innerWidth, h = innerHeight; cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const n = Math.round(w * h / 2600);
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w, y = Math.pow(rnd(), 1.6) * h, r = rnd() < .06 ? 1.3 : rnd() * .8 + .25;
+    const a = (1 - y / h) * (.35 + rnd() * .65);
+    ctx.fillStyle = `rgba(${220 + rnd() * 35 | 0},${225 + rnd() * 30 | 0},255,${a})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    if (r > 1.2) { ctx.fillStyle = `rgba(200,215,255,${a * .15})`; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+  }
+}
+
+// ---------- tooltip ----------
+function tip(box) { let t = box.querySelector('.tip'); if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; box.appendChild(t); } return t; }
+function showTip(box, html, x, y) { const t = tip(box); t.innerHTML = html; t.hidden = false; t.style.left = Math.min(Math.max(x, 80), box.clientWidth - 80) + 'px'; t.style.top = y + 'px'; }
+function hideTip(box) { tip(box).hidden = true; }
+function bindHit(node, box, svg, W, H, x, y, html, onClick, label) {
+  node.classList.add('hit'); node.setAttribute('tabindex', '0'); node.setAttribute('role', 'button'); if (label) node.setAttribute('aria-label', label);
+  const show = () => { const r = svg.getBoundingClientRect(); showTip(box, html(), x / W * r.width, y / H * r.height); };
+  node.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); });
+  node.addEventListener('focus', () => { if (node.matches(':focus-visible')) show(); });
+  node.addEventListener('pointerleave', () => hideTip(box)); node.addEventListener('blur', () => hideTip(box));
+  node.addEventListener('click', () => { hideTip(box); onClick(); });
+  node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hideTip(box); onClick(); } });
+}
+
+// ---------- sheet ----------
+const sheet = document.getElementById('sheet'), scrim = document.getElementById('scrim'), body = document.getElementById('sheetBody');
+const backBtn = document.getElementById('sheetBack'); let stack = [], lastFocus = null;
+let histDepth = 0, ignorePop = 0;
+function renderView(v) {
+  backBtn.hidden = stack.length < 2;
+  body.scrollTop = 0;
+  if (v.type === 'wrapped') renderWrapped(v.year); else if (v.type === 'list') renderList(v); else if (v.type === 'rankDE') renderRankDE(); else if (v.type === 'rankWorld') renderRankWorld(); else renderDetail(BY[v.id]);
+}
+function openView(v) {
+  if (sheet.hidden) { lastFocus = document.activeElement; stack = []; }
+  stack.push(v);
+  // each view gets a history entry, so the browser/iOS back gesture steps back inside the sheet
+  try { history.pushState({sheet: stack.length}, ''); histDepth++; } catch (e) {}
+  sheet.hidden = false; scrim.hidden = false; document.body.style.overflow = 'hidden';
+  renderView(v);
+  document.getElementById('sheetClose').focus({preventScroll: true});
+}
+function hideSheet() { sheet.hidden = true; scrim.hidden = true; document.body.style.overflow = ''; stack = []; lastFocus?.focus?.({preventScroll: true}); }
+function closeSheet() {
+  const n = histDepth; histDepth = 0; hideSheet();
+  if (n > 0) { ignorePop++; try { history.go(-n); } catch (e) { ignorePop--; } }
+}
+function stepBack() {
+  if (stack.length < 2) { closeSheet(); return; }
+  if (histDepth > 0) { try { history.back(); return; } catch (e) {} }
+  stack.pop(); renderView(stack[stack.length - 1]);
+}
+addEventListener('popstate', () => {
+  if (ignorePop > 0) { ignorePop--; return; }
+  if (sheet.hidden) return;
+  histDepth = Math.max(0, histDepth - 1);
+  if (stack.length > 1) { stack.pop(); renderView(stack[stack.length - 1]); } else hideSheet();
+});
+backBtn.onclick = stepBack;
+document.getElementById('sheetClose').onclick = closeSheet; scrim.onclick = closeSheet;
+addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+const showList = (title, acts, sub) => openView({type: 'list', title, ids: acts.map(r => r.id), sub});
+const showAct = id => openView({type: 'detail', id});
+
+function renderList(v) {
+  const acts = v.ids.map(i => BY[i]).sort((a, b) => b.start.localeCompare(a.start));
+  document.getElementById('sheetTitle').textContent = `${acts.length} Aktivitäten`;
+  const ok = acts.filter(r => !r.broken);
+  body.innerHTML = `<h3 class="big">${esc(v.title)}</h3>
+    ${v.sub ? `<p class="meta">${esc(v.sub)}</p>` : ''}
+    <div class="sum"><span><b class="num">${de(sum(ok, r => r.km), 1)}</b> km</span><span><b class="num">${hm(sum(ok, r => r.moving_s))}</b> in Bewegung</span><span><b class="num">${acts.length}</b> Aktivitäten</span></div>
+    <div class="list">${acts.map(r => `<button data-id="${r.id}"><span class="sw" style="background:var(${CV[r.cat]})"></span><span class="nm">${esc(r.name)}</span><span class="dt">${dDE(r.date)} · ${tOf(r.start)} Uhr · ${r.cat}</span><span class="km">${de(r.km, 1)} km<small>${hm(r.moving_s)}</small></span></button>`).join('')}</div>`;
+  body.querySelectorAll('.list button').forEach(b => b.onclick = () => showAct(b.dataset.id));
+}
+
+function renderDetail(r) {
+  document.getElementById('sheetTitle').textContent = `${r.cat} · ${dDE(r.date)}`;
+  const stopPct = r.elapsed_s ? (1 - r.moving_s / r.elapsed_s) * 100 : 0;
+  const nightPct = r.km ? r.night_km / r.km * 100 : 0;
+  const isRun = r.cat === 'Laufen' || r.cat === 'Wandern & Gehen';
+  const BEL = {400: '400 m', 1000: '1 km', 5000: '5 km', 10000: '10 km', 21097: 'Halbmarathon', 30000: '30 km', 42195: 'Marathon', 50000: '50 km', 100000: '100 km', 200000: '200 km'};
+  const bes = Object.keys(r).filter(k => k.startsWith('be_') && r[k]).map(k => [+k.slice(3), r[k]]).sort((a, b) => a[0] - b[0]);
+  const end = new Date(Date.parse(r.start) + r.elapsed_s * 1000);
+  const endT = end.toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin'});
+  const notes = [];
+  if (r.orig_name) notes.push(`In der Datei heißt sie „${esc(r.orig_name)}“.`);
+  if (r.edited) notes.push('Strecke von dir im Editor korrigiert. Die Zeitstempel passen dadurch nicht mehr zur Strecke, deshalb keine Bestzeiten und keine Spitzengeschwindigkeit.');
+  if (r.broken) notes.push(`GPS-Spur unbrauchbar (${de(r.raw_km, 1)} km laut GPS). Nicht in den Summen.`);
+  else if (r.raw_km - r.km > 0.3) notes.push(`${de(r.raw_km - r.km, 1)} km GPS-Sprünge rausgerechnet (roh ${de(r.raw_km, 1)} km).`);
+  body.innerHTML = `
+    <div style="display:grid;gap:10px"><h3 class="big">${esc(r.name)}</h3>
+    <div class="meta"><span class="chip"><span class="sw" style="background:var(${CV[r.cat]})"></span>${r.cat}</span>${nightPct > 50 ? '<span class="chip night">überwiegend nachts</span>' : ''}<span>${WDL[r.weekday]}, ${dDE(r.date)} · ${tOf(r.start)} bis ${endT} Uhr</span></div></div>
+    <canvas id="mini" width="880" height="560" aria-label="Streckenverlauf"></canvas>
+    <div class="dgrid">
+      <div><b class="num">${de(r.km, r.km < 100 ? 2 : 1)}</b><span>Kilometer</span></div>
+      <div><b class="num">${hms(r.moving_s)}</b><span>in Bewegung</span></div>
+      <div><b class="num">${hms(r.elapsed_s)}</b><span>gesamt</span></div>
+      <div><b class="num">${r.moving_s ? speedTxt(r, r.moving_s, r.km) : '–'}</b><span>${isRun ? 'Ø Pace' : 'Ø Tempo'} in Bewegung</span></div>
+      <div><b class="num">${r.vmax_kmh ? de(r.vmax_kmh, 1) + ' km/h' : '–'}</b><span>Spitze (30 s Ø)</span></div>
+      <div><b class="num">${de(r.gain_m)} m</b><span>Höhenmeter</span></div>
+      <div><b class="num">${de(stopPct)} %</b><span>Pausenanteil</span></div>
+      <div><b class="num">${de(r.night_km, 1)} km</b><span>im Dunkeln</span></div>
+      <div><b class="num">${r.ele_max != null ? de(r.ele_max) + ' m' : '–'}</b><span>höchster Punkt</span></div>
+    </div>
+    ${notes.map(n => `<p class="note">${n}</p>`).join('')}
+    <div><h3>${isRun ? 'Tempo' : 'Geschwindigkeit'} und Höhe</h3><p class="sub" style="color:var(--muted);font-size:.82rem;margin:4px 0 8px">Je 250 m. Linie: ${isRun ? 'km/h' : 'km/h'}, Fläche: Höhe.</p><div class="chart" id="profile"></div></div>
+    ${bes.length ? `<div><h3>Bestzeiten in dieser Aktivität</h3><div class="be" style="margin-top:8px">${bes.map(([d, s]) => `<div><span>${BEL[d] || d + ' m'}</span><span>${hms(s)} · ${speedTxt(r, s, d / 1000)}</span></div>`).join('')}</div></div>` : ''}
+    <button class="more" id="sameDay">Alle Aktivitäten im ${MONL[+r.date.slice(5, 7) - 1]} ${r.date.slice(0, 4)}</button>`;
+  drawMini(r); drawProfile(r);
+  document.getElementById('sameDay').onclick = () => { const m = r.date.slice(0, 7); showList(`${MONL[+m.slice(5) - 1]} ${m.slice(0, 4)}`, ALL.filter(x => x.date.startsWith(m))); };
+}
+
+function drawMini(r) {
+  const cv = document.getElementById('mini'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height, pad = 36;
+  const tr = r.track; if (!tr || tr.length < 2) return;
+  let a0 = 90, a1 = -90, o0 = 180, o1 = -180; tr.forEach(([a, b]) => { a0 = Math.min(a0, a); a1 = Math.max(a1, a); o0 = Math.min(o0, b); o1 = Math.max(o1, b); });
+  const k = Math.cos((a0 + a1) / 2 * Math.PI / 180), sx = (o1 - o0) * k || 1e-4, sy = (a1 - a0) || 1e-4;
+  const s = Math.min((W - 2 * pad) / sx, (H - 2 * pad) / sy), ox = (W - sx * s) / 2, oy = (H - sy * s) / 2;
+  const P = ([a, b]) => [ox + (b - o0) * k * s, H - oy - (a - a0) * s];
+  ctx.fillStyle = css('--sky-0'); ctx.fillRect(0, 0, W, H);
+  const c = col(r.cat);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  [[10, .08], [5, .18], [2.2, 1]].forEach(([w, a]) => { ctx.globalAlpha = a; ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); tr.forEach((p, i) => { const [x, y] = P(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); });
+  ctx.globalAlpha = 1;
+  const [sx0, sy0] = P(tr[0]), [ex, ey] = P(tr[tr.length - 1]);
+  ctx.fillStyle = css('--ink'); ctx.beginPath(); ctx.arc(sx0, sy0, 6, 0, 7); ctx.fill();
+  ctx.strokeStyle = css('--ink'); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(ex, ey, 8, 0, 7); ctx.stroke();
+  const km = (o1 - o0) * 111.32 * k; const step = km > 60 ? 20 : km > 20 ? 5 : km > 6 ? 2 : km > 2 ? 1 : .5;
+  const px = step / 111.32 * s; ctx.strokeStyle = css('--ink-2'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(pad, H - 20); ctx.lineTo(pad + px, H - 20); ctx.stroke();
+  ctx.fillStyle = css('--ink-2'); ctx.font = '500 20px "IBM Plex Mono", monospace'; ctx.fillText(`${de(step, step < 1 ? 1 : 0)} km`, pad, H - 30);
+  ctx.textAlign = 'right'; ctx.fillText('● Start  ○ Ziel', W - pad + 20, H - 20);
+}
+
+function drawProfile(r) {
+  const box = document.getElementById('profile'); if (!box) return; box.innerHTML = '';
+  const P = r.prof || []; if (P.length < 2) { box.innerHTML = '<p class="cap">Zu kurz für ein Profil.</p>'; return; }
+  const W = Math.max(box.clientWidth, 280), H = 170, L = 40, R = 40, T = 10, B = 24;
+  const kmMax = P[P.length - 1][0];
+  const vs = P.map(p => p[1]).filter(v => v != null), es = P.map(p => p[2]).filter(v => v != null);
+  const vMax = Math.max(5, Math.ceil((Math.max(...vs, 0)) / 5) * 5);
+  const eMin = Math.floor(Math.min(...es) / 10) * 10, eMax = Math.max(eMin + 20, Math.ceil(Math.max(...es) / 10) * 10);
+  const x = k => L + (W - L - R) * k / kmMax, yv = v => T + (H - T - B) * (1 - v / vMax), ye = e => T + (H - T - B) * (1 - (e - eMin) / (eMax - eMin));
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Geschwindigkeit und Höhe über die Strecke'}, box);
+  [0, .5, 1].forEach(f => { const v = vMax * f; el('line', {x1: L, x2: W - R, y1: yv(v), y2: yv(v), stroke: css('--line')}, svg); el('text', {x: L - 6, y: yv(v) + 4, 'text-anchor': 'end'}, svg).textContent = de(v); el('text', {x: W - R + 6, y: ye(eMin + (eMax - eMin) * f) + 4}, svg).textContent = de(eMin + (eMax - eMin) * f) + ' m'; });
+  if (es.length > 1) {
+    let d = `M${x(0)},${H - B}`; P.forEach(p => { if (p[2] != null) d += `L${x(p[0])},${ye(p[2])}`; }); d += `L${x(kmMax)},${H - B}Z`;
+    el('path', {d, fill: 'rgba(170,180,200,.10)', stroke: 'rgba(170,180,200,.35)', 'stroke-width': 1}, svg);
+  }
+  if (vs.length > 1) {
+    let d = '', pen = false; P.forEach(p => { if (p[1] == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(p[0])},${yv(p[1])}`; pen = true; });
+    el('path', {d, fill: 'none', stroke: col(r.cat), 'stroke-width': 2, 'stroke-linejoin': 'round'}, svg);
+  }
+  const step = kmMax > 100 ? 50 : kmMax > 40 ? 10 : kmMax > 15 ? 5 : kmMax > 4 ? 1 : .5;
+  for (let k = 0; k <= kmMax + 1e-9; k += step) el('text', {x: x(k), y: H - 6, 'text-anchor': 'middle'}, svg).textContent = de(k, step < 1 ? 1 : 0);
+  const cross = el('line', {y1: T, y2: H - B, stroke: css('--ink-2'), 'stroke-width': 1, opacity: 0}, svg);
+  const hitR = el('rect', {x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent'}, svg);
+  hitR.addEventListener('mousemove', e => {
+    const rr = svg.getBoundingClientRect(); const k = (e.clientX - rr.left) / rr.width * W; const km = (k - L) / (W - L - R) * kmMax;
+    const p = P.reduce((a, q) => Math.abs(q[0] - km) < Math.abs(a[0] - km) ? q : a);
+    cross.setAttribute('x1', x(p[0])); cross.setAttribute('x2', x(p[0])); cross.setAttribute('opacity', .6);
+    showTip(box, `<b>km ${de(p[0], 1)}</b><br>${p[1] != null ? de(p[1], 1) + ' km/h' : '–'} · ${p[2] != null ? de(p[2]) + ' m' : ''}`, x(p[0]) / W * rr.width, T / H * rr.height + 20);
+  });
+  hitR.addEventListener('mouseleave', () => { cross.setAttribute('opacity', 0); hideTip(box); });
+}
+
+// ---------- 24h ranking ----------
+const U = JSON.parse(document.getElementById('ultra').textContent);
+const MY = U.my;
+const W_ROWS = U.rows, DE_ROWS = U.de;
+const rankOf = rows => rows.filter(r => r[1] > MY).length + 1;
+const RW = rankOf(W_ROWS), RD = rankOf(DE_ROWS);
+const FLAG = {DE: 'Deutschland', US: 'USA', NL: 'Niederlande', GB: 'UK', UK: 'UK', BE: 'Belgien', FR: 'Frankreich', CH: 'Schweiz', AT: 'Österreich', CA: 'Kanada', AU: 'Australien', NZ: 'Neuseeland', SE: 'Schweden', NO: 'Norwegen', DK: 'Dänemark', PL: 'Polen', ES: 'Spanien', IT: 'Italien', IE: 'Irland', CZ: 'Tschechien', '?': 'unbekannt'};
+function chkRows(rows, rank0, withCountry) {
+  const me = rank0 - 1; let html = '';
+  rows.forEach((r, i) => {
+    if (i === me) html += `<div class="me"><span class="rk">${i + 1}.</span><span>★</span><span class="nm">Du · Hamburgtour <small>28.07.2026</small></span><span class="km">${de(MY, 1)} km</span></div>`;
+    const beaten = r[1] < MY, rk = i + 1 + (i >= me ? 1 : 0);
+    html += `<div class="${beaten ? 'beaten' : ''}${i === me - 1 ? ' next' : ''}"><span class="rk">${rk}.</span><span class="ok">${beaten ? '✓' : ''}</span><span class="nm">${esc(r[0])}<small>${esc(r[3])}${r[4] ? ' · Frauen' : ''}${withCountry ? ' · ' + (FLAG[r[2]] || r[2]) : ''}</small></span><span class="km">${de(r[1], 1)} km</span></div>`;
+  });
+  if (me >= rows.length) html += `<div class="me"><span class="rk">${rows.length + 1}.</span><span>★</span><span class="nm">Du</span><span class="km">${de(MY, 1)} km</span></div>`;
+  return html;
+}
+function renderRankDE() {
+  document.getElementById('sheetTitle').textContent = '24h-Rangliste Deutschland';
+  const beaten = DE_ROWS.filter(r => r[1] < MY).length, next = DE_ROWS[RD - 2];
+  body.innerHTML = `<h3 class="big">Platz ${RD} von ${DE_ROWS.length + 1}</h3>
+    <p class="meta">Alle Deutschen, die je bei einem offiziellen 24h-Ultraskate gepusht haben (Miami, Dutch, UK, ${U.years[0]}–${U.years[1]}), jeweils mit ihrer Bestleistung. Deine ${de(MY, 2)} km von der Hamburgtour sind einsortiert.</p>
+    <div class="sum"><span><b>${beaten}</b> von ${DE_ROWS.length} geschlagen</span>${next ? `<span>Nächster: <b>${esc(next[0])}</b>, noch <b>${de(next[1] - MY, 1)} km</b></span>` : ''}</div>
+    <div class="progress" aria-hidden="true"><i style="width:${beaten / DE_ROWS.length * 100}%"></i></div>
+    <div class="chk">${chkRows(DE_ROWS, RD, false)}</div>
+    <p class="rank-cap">Quelle: Ultraskate-Datenbank von Eric Duminil (all_ultras.csv), Disziplin Push, ${U.perf} Ergebnisse aus ${U.events} Events. Deine Fahrt war kein offizielles Event und endete nach 21:20 h statt 24 h.</p>`;
+}
+function renderRankWorld() {
+  document.getElementById('sheetTitle').textContent = '24h-Rangliste Welt';
+  const from = Math.max(0, RW - 16), to = Math.min(W_ROWS.length, RW + 14);
+  const beaten = W_ROWS.filter(r => r[1] < MY).length;
+  const top = W_ROWS.slice(0, 10);
+  body.innerHTML = `<h3 class="big">Platz ${RW} von ${W_ROWS.length + 1}</h3>
+    <p class="meta">Top ${de(RW / (W_ROWS.length + 1) * 100)} % aller Pusher weltweit. Du hast ${beaten} von ${W_ROWS.length} Leuten hinter dir.</p>
+    <div class="progress" aria-hidden="true"><i style="width:${beaten / W_ROWS.length * 100}%"></i></div>
+    <h3>Deine Nachbarn</h3>
+    <div class="chk">${chkRows(W_ROWS.slice(from, to), RW - from, true).replace(/<span class="rk">(\d+)\.<\/span>/g, (m, n) => `<span class="rk">${+n + from}.</span>`)}</div>
+    <h3>Die Spitze</h3>
+    <div class="chk">${top.map((r, i) => `<div><span class="rk">${i + 1}.</span><span></span><span class="nm">${esc(r[0])}<small>${esc(r[3])} · ${FLAG[r[2]] || r[2]}</small></span><span class="km">${de(r[1], 1)} km</span></div>`).join('')}</div>
+    <button class="more" id="toDE">Deutsche Rangliste mit Checkliste</button>
+    <p class="rank-cap">Bestleistung pro Person, Disziplin Push, ${U.events} Events von ${U.years[0]} bis ${U.years[1]}.</p>`;
+  document.getElementById('toDE').onclick = () => openView({type: 'rankDE'});
+}
+
+// ---------- hero ----------
+const totKm = sum(OK, r => r.km), totMov = sum(OK, r => r.moving_s);
+const first = ALL.reduce((a, r) => r.start < a ? r.start : a, '9'), last = ALL.reduce((a, r) => r.start > a ? r.start : a, '0');
+const days = new Set(ALL.map(r => r.date)).size;
+const nightKm = sum(OK, r => r.night_km);
+const catKm = Object.fromEntries(CATS.map(c => [c, sum(OK.filter(r => r.cat === c), r => r.km)]));
+document.getElementById('range').textContent = `${dDE(first)} bis ${dDE(last)}`;
+document.getElementById('total').innerHTML = `${de(totKm)}<small>km</small>`;
+document.getElementById('lede').textContent = `${ALL.length} Aktivitäten auf Strava, GPS-Sprünge rausgerechnet.`;
+document.getElementById('stats').innerHTML = [[de(totMov / 3600), 'Stunden in Bewegung'], [de(days), 'aktive Tage'], [de(nightKm), 'km im Dunkeln'], [de(sum(OK, r => r.gain_m)), 'Höhenmeter']].map(([b, s]) => `<div><b class="num">${b}</b><span>${s}</span></div>`).join('');
+document.getElementById('shareBar').innerHTML = CATS.map(c => `<button style="flex:${catKm[c]};background:var(${CV[c]})" data-c="${c}" aria-label="${c}: ${de(catKm[c])} km"></button>`).join('');
+document.getElementById('shareLegend').innerHTML = CATS.map(c => `<button data-c="${c}"><span class="sw" style="background:var(${CV[c]})"></span>${c}<span class="num">${de(catKm[c])} km · ${de(catKm[c] / totKm * 100)} %</span></button>`).join('');
+document.querySelectorAll('#shareBar button, #shareLegend button').forEach(b => b.onclick = () => showList(b.dataset.c, ALL.filter(r => r.cat === b.dataset.c)));
+
+function lamps() {
+  const box = document.getElementById('lamps'); box.innerHTML = '';
+  const years = [...new Set(ALL.map(r => r.date.slice(0, 4)))].sort();
+  const yk = years.map(y => sum(OK.filter(r => r.date.startsWith(y)), r => r.km)), mx = Math.max(...yk);
+  const W = Math.max(box.clientWidth, 300), H = 230, base = 168;
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': 'Kilometer pro Jahr'}, box);
+  const defs = el('defs', {}, svg);
+  const g = el('radialGradient', {id: 'glow'}, defs);
+  el('stop', {offset: '0', 'stop-color': '#ffd79a', 'stop-opacity': '.95'}, g); el('stop', {offset: '.25', 'stop-color': '#f4b460', 'stop-opacity': '.45'}, g); el('stop', {offset: '1', 'stop-color': '#f4b460', 'stop-opacity': '0'}, g);
+  const cone = el('linearGradient', {id: 'cone', x1: 0, y1: 0, x2: 0, y2: 1}, defs);
+  el('stop', {offset: '0', 'stop-color': '#f4b460', 'stop-opacity': '.22'}, cone); el('stop', {offset: '1', 'stop-color': '#f4b460', 'stop-opacity': '0'}, cone);
+  el('line', {x1: 0, x2: W, y1: base, y2: base, stroke: css('--line-2')}, svg);
+  const gap = W / years.length;
+  years.forEach((y, i) => {
+    const cx = gap * (i + .5), f = yk[i] / mx, top = 46, r = 18 + 70 * Math.sqrt(f);
+    const gr = el('g', {class: 'lamp'}, svg);
+    el('path', {d: `M${cx - 6},${top + 6} L${cx - 30 - 30 * f},${base} L${cx + 30 + 30 * f},${base} L${cx + 6},${top + 6}Z`, fill: 'url(#cone)', opacity: .4 + .6 * f}, gr);
+    el('circle', {class: 'glow', cx, cy: top, r, fill: 'url(#glow)', opacity: .35 + .65 * f, style: 'transition:opacity .2s'}, gr);
+    el('line', {x1: cx, x2: cx, y1: top + 4, y2: base, stroke: 'rgba(200,210,235,.35)', 'stroke-width': 2}, gr);
+    el('path', {d: `M${cx - 9},${top + 4} h18 l-4,-7 h-10z`, fill: 'rgba(200,210,235,.55)'}, gr);
+    el('circle', {cx, cy: top + 6, r: 3.2, fill: '#fff3dc'}, gr);
+    el('text', {x: cx, y: base + 30, 'text-anchor': 'middle', class: 'y'}, gr).textContent = y;
+    el('text', {x: cx, y: base + 50, 'text-anchor': 'middle'}, gr).textContent = `${de(yk[i])} km`;
+    el('rect', {x: cx - gap / 2, y: 0, width: gap, height: H, fill: 'transparent'}, gr);
+    gr.setAttribute('tabindex', '0'); gr.setAttribute('role', 'button'); gr.setAttribute('aria-label', `${y}: ${de(yk[i])} km`);
+    const go = () => showList(`Jahr ${y}`, ALL.filter(r => r.date.startsWith(y)));
+    gr.addEventListener('click', go); gr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+}
+
+// ---------- monthly ----------
+function monthly() {
+  const box = document.getElementById('monthly'); box.innerHTML = '';
+  const months = []; for (let d = new Date(first.slice(0, 7) + '-01T12:00'); d.toISOString().slice(0, 7) <= last.slice(0, 7); d.setMonth(d.getMonth() + 1)) months.push(d.toISOString().slice(0, 7));
+  const M = Object.fromEntries(months.map(m => [m, Object.fromEntries(CATS.map(c => [c, 0]))]));
+  OK.forEach(r => { M[r.date.slice(0, 7)][r.cat] += r.km; });
+  const W = Math.max(box.clientWidth, 300), H = W < 600 ? 240 : 300, L = 40, R = 6, T = 10, B = 26;
+  const max = Math.max(...months.map(m => sum(CATS, c => M[m][c]))), stp = max > 300 ? 100 : 50, ymax = Math.ceil(max / stp) * stp;
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Kilometer pro Monat'}, box);
+  const y = v => T + (H - T - B) * (1 - v / ymax);
+  for (let v = 0; v <= ymax; v += stp) { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css(v ? '--line' : '--line-2')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = v; }
+  const bw = (W - L - R) / months.length;
+  months.forEach((m, i) => {
+    const x = L + i * bw, w = Math.max(bw - (bw > 8 ? 3 : 1.5), 1.5); let acc = 0;
+    const st = CATS.filter(c => M[m][c] > 0);
+    st.forEach((c, j) => {
+      const v = M[m][c], y1 = y(acc + v), h = Math.max(y(acc) - y1 - (j ? 2 : 0), 1), top = j === st.length - 1, rx = top ? Math.min(2.5, w / 2) : 0;
+      el('path', {d: `M${x},${y1 + h} V${y1 + rx} Q${x},${y1} ${x + rx},${y1} H${x + w - rx} Q${x + w},${y1} ${x + w},${y1 + rx} V${y1 + h} Z`, fill: col(c)}, svg);
+      acc += v;
+    });
+    const [yy, mm] = m.split('-');
+    if (mm === '01') el('text', {x: x, y: H - 6}, svg).textContent = yy;
+    const tot = sum(CATS, c => M[m][c]);
+    const hit = el('rect', {x, y: T, width: bw, height: H - T - B, fill: 'transparent'}, svg);
+    const acts = ALL.filter(r => r.date.startsWith(m));
+    if (!acts.length) return;
+    bindHit(hit, box, svg, W, H, x + bw / 2, y(tot), () => `<b>${MON[+mm - 1]} ${yy}</b> · ${de(tot, 1)} km${st.map(c => `<br><span class="sw" style="background:${col(c)}"></span> ${c}: ${de(M[m][c], 1)} km`).join('')}<br><small>Antippen für ${acts.length} Aktivität${acts.length > 1 ? 'en' : ''}</small>`,
+      () => showList(`${MONL[+mm - 1]} ${yy}`, acts), `${MONL[+mm - 1]} ${yy}: ${de(tot)} km`);
+  });
+  document.getElementById('monthlyLegend').innerHTML = CATS.map(c => `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:var(${CV[c]})"></span>${c}</span>`).join('');
+}
+
+// ---------- category blocks ----------
+function cards() {
+  const BE = {
+    'Skateboard': [[1000, '1 km'], [10000, '10 km'], [21097, 'Halbmarathon'], [42195, 'Marathon'], [50000, '50 km'], [100000, '100 km'], [200000, '200 km']],
+    'Laufen': [[400, '400 m'], [1000, '1 km'], [5000, '5 km'], [10000, '10 km'], [21097, 'Halbmarathon'], [30000, '30 km'], [42195, 'Marathon']],
+    'Wandern & Gehen': [[1000, '1 km'], [10000, '10 km']], 'Radfahren': [[1000, '1 km'], [10000, '10 km']],
+  };
+  document.getElementById('cats').innerHTML = CATS.map(c => {
+    const A = OK.filter(r => r.cat === c), km = sum(A, r => r.km), mov = sum(A, r => r.moving_s);
+    const longest = A.reduce((a, r) => r.km > a.km ? r : a), top = A.reduce((a, r) => r.vmax_kmh > a.vmax_kmh ? r : a);
+    const isRun = c === 'Laufen' || c === 'Wandern & Gehen';
+    const rows = BE[c].map(([d, lab]) => {
+      const k = 'be_' + d, b = A.filter(r => r[k]).sort((p, q) => p[k] - q[k])[0];
+      if (!b) return '';
+      return `<button data-id="${b.id}"><span class="l">${lab}</span><span class="n">${hms(b[k])}</span><span class="n p">${isRun ? pace(b[k], d / 1000) : de(d / 1000 / (b[k] / 3600), 1) + ' km/h'}</span><span class="w">${esc(b.name)} · ${dDE(b.date)}</span></button>`;
+    }).join('');
+    return `<article class="panel cat">
+      <div class="cat-top"><h3><span class="sw" style="width:12px;height:12px;background:var(${CV[c]})"></span>${c}</h3><span class="km num">${de(km)}<small>km</small></span></div>
+      <div class="kv">
+        <div><b>${A.length}</b><span>Aktivitäten</span></div>
+        <div><b>${de(mov / 3600, 1)} h</b><span>in Bewegung</span></div>
+        <div><b>${de(km / A.length, 1)} km</b><span>Ø pro Aktivität</span></div>
+        <div><b>${isRun ? pace(mov, km) : de(km / (mov / 3600), 1) + ' km/h'}</b><span>Ø ${isRun ? 'Pace' : 'Tempo'}</span></div>
+        <div><b>${de(longest.km, 1)} km</b><span>längste: ${esc(longest.name)}</span></div>
+        <div><b>${de(top.vmax_kmh, 1)} km/h</b><span>Spitze (30 s Ø)</span></div>
+        <div><b>${de(sum(A, r => r.night_km))} km</b><span>im Dunkeln</span></div>
+        <div><b>${de(sum(A, r => r.gain_m))} m</b><span>Höhenmeter</span></div>
+      </div>
+      ${c === 'Skateboard' ? `<div class="rank">
+        <button data-rank="rankWorld"><span class="lbl">24h-Rangliste Welt</span><b>${RW}.<small>von ${W_ROWS.length + 1}</small></b><span class="s">Top ${de(RW / (W_ROWS.length + 1) * 100)} % · ${de(MY, 1)} km</span></button>
+        <button data-rank="rankDE"><span class="lbl">24h-Rangliste Deutschland</span><b>${RD}.<small>von ${DE_ROWS.length + 1}</small></b><span class="s">${DE_ROWS.filter(r => r[1] < MY).length} geschlagen · Checkliste →</span></button>
+      </div>` : ''}
+      <div class="rows">${rows}</div>
+      <button class="more" data-c="${c}">Alle ${A.length} ${c === 'Radfahren' ? 'Radtouren' : 'Aktivitäten'} zeigen</button>
+    </article>`;
+  }).join('');
+  document.querySelectorAll('#cats .rows button').forEach(b => b.onclick = () => showAct(b.dataset.id));
+  document.querySelectorAll('#cats .rank button').forEach(b => b.onclick = () => openView({type: b.dataset.rank}));
+  document.querySelectorAll('#cats .more').forEach(b => b.onclick = () => showList(b.dataset.c, ALL.filter(r => r.cat === b.dataset.c)));
+}
+
+const roll = (a, n) => { a = [...a].sort((p, q) => p.t - q.t); return a.map((p, i) => { const w = a.slice(Math.max(0, i - n + 1), i + 1); return {t: p.t, v: sum(w, q => q.v) / w.length}; }); };
+// ---------- scatter ----------
+function scatter(boxId, series, o) {
+  const box = document.getElementById(boxId); box.innerHTML = '';
+  const W = Math.max(box.clientWidth, 280), H = 280, L = 54, R = 10, T = 12, B = 26;
+  const pts = series.flatMap(s => s.pts), t0 = Math.min(...pts.map(p => p.t)), t1 = Math.max(...pts.map(p => p.t)), pad = (t1 - t0) * .04;
+  const x = t => L + (W - L - R) * (t - t0 + pad) / (t1 - t0 + 2 * pad);
+  const [lo, hi] = o.dom, y = v => o.inv ? T + (H - T - B) * (v - lo) / (hi - lo) : T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label}, box);
+  o.ticks.forEach(v => { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css('--line')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = o.fmt(v); });
+  for (let yr = new Date(t0).getFullYear(); yr <= new Date(t1).getFullYear() + 1; yr++) { const t = Date.UTC(yr, 0, 1); if (t < t0 - pad || t > t1 + pad) continue; el('line', {x1: x(t), x2: x(t), y1: T, y2: H - B, stroke: css('--line')}, svg); el('text', {x: x(t) + 4, y: H - 6}, svg).textContent = yr; }
+  if (o.ref) { el('line', {x1: L, x2: W - R, y1: y(o.ref.v), y2: y(o.ref.v), stroke: css('--lamp'), 'stroke-dasharray': '3 5', opacity: .7}, svg); el('text', {x: W - R, y: y(o.ref.v) - 6, 'text-anchor': 'end', fill: css('--lamp')}, svg).textContent = o.ref.label; }
+  series.forEach(s => {
+    if (s.line) { const so = [...s.pts].sort((a, b) => a.t - b.t); el('path', {d: so.map((p, i) => `${i ? 'L' : 'M'}${x(p.t)},${y(p.v)}`).join(''), fill: 'none', stroke: s.color, 'stroke-width': 1.5, opacity: .35}, svg); }
+    s.pts.forEach(p => {
+      el('circle', {cx: x(p.t), cy: y(p.v), r: p.r || 4.5, fill: s.color, stroke: css('--panel'), 'stroke-width': 2, opacity: s.trend ? .55 : 1}, svg);
+      const h = el('circle', {cx: x(p.t), cy: y(p.v), r: Math.max((p.r || 4.5) + 5, 10), fill: 'transparent'}, svg);
+      bindHit(h, box, svg, W, H, x(p.t), y(p.v), () => p.tip + '<br><small>Antippen für Details</small>', () => showAct(p.id), p.aria);
+    });
+    if (s.trend) el('path', {d: s.trend.map((p, i) => `${i ? 'L' : 'M'}${x(p.t)},${y(p.v)}`).join(''), fill: 'none', stroke: s.tc || css('--lamp'), 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'pointer-events': 'none', opacity: .95}, svg);
+  });
+}
+function progress() {
+  const runs = OK.filter(r => r.cat === 'Laufen');
+  const mk = (k, label) => runs.filter(r => r[k] && r[k] < 5400).map(r => ({id: r.id, t: Date.parse(r.start), v: r[k] / 60, tip: `<b>${esc(r.name)}</b><br>${dDE(r.date)} · ${label} in ${hms(r[k])}`, aria: `${r.name}, ${label} in ${hms(r[k])}`}));
+  const r10 = mk('be_10000', '10 km'), r5 = mk('be_5000', '5 km');
+  scatter('runProg', [{color: col('Laufen'), tc: col('Laufen'), pts: r10, trend: roll(r10, 5)}, {color: col('Skateboard'), tc: col('Skateboard'), pts: r5, trend: roll(r5, 5)}], {label: 'Schnellste 5 und 10 km je Lauf', dom: [20, 85], inv: true, ticks: [25, 40, 55, 70, 85], fmt: v => `${v} min`, ref: {v: 60, label: '1:00:00'}});
+  document.getElementById('runLegend').innerHTML = `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col('Skateboard')}"></span>5 km</span><span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col('Laufen')}"></span>10 km</span>`;
+  const skm = (k, d, label) => OK.filter(r => r.cat === 'Skateboard' && r[k]).map(r => { const v = d / (r[k] / 3600); return {id: r.id, t: Date.parse(r.start), v, tip: `<b>${esc(r.name)}</b><br>${dDE(r.date)} · ${label} in ${hms(r[k])} · ${de(v, 1)} km/h`, aria: `${r.name}, ${label} mit ${de(v, 1)} km/h`}; });
+  const s10 = skm('be_10000', 10, '10 km'), s21 = skm('be_21097', 21.0975, '21,1 km'), sv = [...s10, ...s21].map(p => p.v);
+  const sLo = Math.floor(Math.min(...sv) / 2) * 2, sHi = Math.ceil(Math.max(...sv) / 2) * 2;
+  scatter('skateProg', [{color: col('Laufen'), tc: col('Laufen'), pts: s21, trend: roll(s21, 5)}, {color: col('Skateboard'), tc: col('Skateboard'), pts: s10, trend: roll(s10, 5)}], {label: 'Schnellste 10 und 21,1 km je Skate-Session', dom: [sLo, sHi], ticks: Array.from({length: (sHi - sLo) / 2 + 1}, (_, i) => sLo + i * 2), fmt: v => `${v} km/h`});
+  document.getElementById('skateLegend').innerHTML = `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col('Skateboard')}"></span>10 km</span><span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col('Laufen')}"></span>21,1 km</span>`;
+}
+
+// ---------- Entwicklung ----------
+const dayN = iso => Math.floor(Date.parse(iso.slice(0, 10) + 'T12:00:00Z') / 864e5);
+const isoOf = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const SPORT = ['Skateboard', 'Laufen'];
+const YCOL = ['#8a6fd1', '#3fb0a8', '#5d8fe0', '#e0763a', '#f7d27a'];
+function legendHTML(cats) { return cats.map(c => `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col(c)}"></span>${c}</span>`).join(''); }
+function distChart(boxId, legId, cat, o) {
+  const box = document.getElementById(boxId); box.innerHTML = '';
+  const A = OK.filter(r => r.cat === cat && r.km >= o.min && !r.edited);
+  const yrs = [...new Set(A.map(r => +r.date.slice(0, 4)))].sort(), yc = y => YCOL[YCOL.length - 1 - (yrs[yrs.length - 1] - y)] || YCOL[0];
+  const W = Math.max(box.clientWidth, 280), H = 280, L = 58, R = 12, T = 12, B = 26;
+  const lx0 = Math.log(o.xd[0]), lx1 = Math.log(o.xd[1]), x = v => L + (W - L - R) * (Math.log(v) - lx0) / (lx1 - lx0);
+  const vs = A.map(o.val), lo = o.step * Math.floor(Math.min(...vs) / o.step), hi = o.step * Math.ceil(Math.max(...vs) / o.step);
+  const y = v => o.inv ? T + (H - T - B) * (v - lo) / (hi - lo) : T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': o.label}, box);
+  for (let v = lo; v <= hi + 1e-9; v += o.step) { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css('--line')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = o.fmt(v); }
+  (W < 500 ? o.xtN : o.xt).forEach(v => { el('line', {x1: x(v), x2: x(v), y1: T, y2: H - B, stroke: css('--line')}, svg); el('text', {x: x(v), y: H - 6, 'text-anchor': 'middle'}, svg).textContent = `${de(v, v % 1 ? 1 : 0)} km`; });
+  [...A].sort((p, q) => p.date.localeCompare(q.date)).forEach(r => {
+    const cx = x(Math.min(Math.max(r.km, o.xd[0]), o.xd[1])), cy = y(o.val(r)), c = yc(+r.date.slice(0, 4));
+    el('circle', {cx, cy, r: 4.5, fill: c, stroke: css('--panel'), 'stroke-width': 1.5}, svg);
+    bindHit(el('circle', {cx, cy, r: 10, fill: 'transparent'}, svg), box, svg, W, H, cx, cy, () => `<b>${esc(r.name)}</b><br>${dDE(r.date)} · ${de(r.km, 1)} km · ${o.tip(r)}<br><small>Antippen für Details</small>`, () => showAct(r.id), `${r.name}, ${de(r.km, 1)} km, ${o.tip(r)}`);
+  });
+  document.getElementById(legId).innerHTML = yrs.map(y => `<button data-y="${y}"><span class="sw" style="background:${yc(y)}"></span>${y}</button>`).join('');
+  document.querySelectorAll(`#${legId} button`).forEach(b => b.onclick = () => showList(`${cat} ${b.dataset.y}`, A.filter(r => r.date.startsWith(b.dataset.y))));
+}
+function hist(boxId, cat, bins, unit) {
+  const A = OK.filter(r => r.cat === cat), inB = b => A.filter(r => r.km >= b[0] && r.km < b[1]), narrow = document.getElementById(boxId).clientWidth < 420;
+  bars(boxId, bins.map(b => narrow ? b[3] : b[2]), bins.map(b => inB(b).length), col(cat),
+    (i, v) => `<b>${bins[i][2]} km</b> · ${v} ${v > 1 ? unit[1] : unit[0]}<br>zusammen ${de(sum(inB(bins[i]), r => r.km))} km`,
+    i => showList(`${cat}: ${bins[i][2]} km`, inB(bins[i])), (i, v) => `${bins[i][2]} km: ${v} ${unit[1]}`);
+}
+function trends() {
+  // Form-Kurve: gleitende 28 Tage, je Sport eigene Skala
+  (() => {
+    const box = document.getElementById('form'); box.innerHTML = '';
+    const W = Math.max(box.clientWidth, 280), L = 48, R = 12, T = 8, B = 26, rowH = W < 500 ? 120 : 150, gapR = 22, H = T + SPORT.length * rowH + (SPORT.length - 1) * gapR + B, WIN = 28;
+    const acts = OK.filter(r => SPORT.includes(r.cat));
+    const d0 = dayN(acts.reduce((a, r) => r.date < a ? r.date : a, '9999')), d1 = Math.max(dayN(acts.reduce((a, r) => r.date > a ? r.date : a, '')), dayN(new Date().toISOString()));
+    const s0 = Math.max(d0, d1 - 364), x = d => L + (W - L - R) * (d - s0) / (d1 - s0 || 1);
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': 'Form-Kurve, letzte 12 Monate'}, box);
+    for (let m = new Date(s0 * 864e5); ; ) { m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1)); const d = Math.floor(m / 864e5); if (d > d1) break; const mo = m.getUTCMonth(); el('line', {x1: x(d), x2: x(d), y1: T, y2: H - B, stroke: css('--line')}, svg); if (W >= 500 || mo % 2 === 0) el('text', {x: x(d) + 3, y: H - 6}, svg).textContent = mo ? MON[mo] : `${MON[mo]} ${String(m.getUTCFullYear()).slice(2)}`; }
+    SPORT.forEach((c, k) => {
+      const top = T + k * (rowH + gapR), bot = top + rowH;
+      const daily = new Float64Array(d1 - d0 + 1); acts.filter(r => r.cat === c).forEach(r => daily[dayN(r.date) - d0] += r.km);
+      const roll = []; let acc = 0; for (let i = 0; i < daily.length; i++) { acc += daily[i]; if (i >= WIN) acc -= daily[i - WIN]; roll.push(acc); }
+      const vis = roll.slice(s0 - d0), mx = Math.max(...vis), st = mx > 300 ? 100 : mx > 120 ? 50 : mx > 40 ? 20 : 10, ymax = Math.ceil(mx / st) * st, y = v => bot - (rowH - 14) * v / ymax;
+      [0, ymax / 2, ymax].forEach(v => { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css(v ? '--line' : '--line-2')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = de(v); });
+      el('text', {x: L + 6, y: top + 10, fill: col(c), style: 'font-weight:600'}, svg).textContent = c;
+      const line = vis.map((v, i) => `${i ? 'L' : 'M'}${x(s0 + i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      el('path', {d: `${line}L${x(d1)},${y(0)}L${x(s0)},${y(0)}Z`, fill: col(c), opacity: .18}, svg);
+      el('path', {d: line, fill: 'none', stroke: col(c), 'stroke-width': 1.8, 'stroke-linejoin': 'round'}, svg);
+      const pk = vis.indexOf(mx); el('circle', {cx: x(s0 + pk), cy: y(mx), r: 3.5, fill: col(c)}, svg);
+      el('text', {x: Math.min(Math.max(x(s0 + pk), L + 130), W - R - 70), y: y(mx) - 6, fill: col(c), 'text-anchor': 'middle'}, svg).textContent = `Spitze ${de(mx)} km`;
+      for (let w = s0; w <= d1; w += 7) {
+        const e = Math.min(w + 6, d1), v = roll[e - d0], xa = x(w), xb = x(Math.min(w + 7, d1 + 1));
+        const win = acts.filter(r => r.cat === c && dayN(r.date) > e - WIN && dayN(r.date) <= e);
+        if (!win.length) continue;
+        bindHit(el('rect', {x: xa, y: top, width: Math.max(xb - xa, 2), height: rowH, fill: 'transparent'}, svg), box, svg, W, H, (xa + xb) / 2, y(v),
+          () => `<b>${c}</b> · 4 Wochen bis ${dDE(isoOf(e))}<br>${de(v, 1)} km in ${win.length} Session${win.length > 1 ? 's' : ''}<br><small>Antippen für die Liste</small>`,
+          () => showList(`${c}: 4 Wochen bis ${dDE(isoOf(e))}`, win), `${c}, 4 Wochen bis ${dDE(isoOf(e))}: ${de(v)} km`);
+      }
+    });
+  })();
+  hist('skateHist', 'Skateboard', [[0, 10, 'bis 10', '<10'], [10, 20, '10–20', '<20'], [20, 30, '20–30', '<30'], [30, 50, '30–50', '<50'], [50, 75, '50–75', '<75'], [75, 100, '75–100', '<100'], [100, 1e9, 'ab 100', '100+']], ['Session', 'Sessions']);
+  hist('runHist', 'Laufen', [[0, 3, 'bis 3', '<3'], [3, 5, '3–5', '<5'], [5, 8, '5–8', '<8'], [8, 12, '8–12', '<12'], [12, 18, '12–18', '<18'], [18, 25, '18–25', '<25'], [25, 1e9, 'ab 25', '25+']], ['Lauf', 'Läufe']);
+  // Kalender
+  (() => {
+    const box = document.getElementById('calendar'); box.innerHTML = '';
+    const Wb = Math.max(box.clientWidth, 280), nW = Wb < 560 ? 26 : 53;
+    const L = 22, T = 18, gap = 2, cs = Math.min(16, (Wb - L) / nW - gap), W = L + nW * (cs + gap), H = T + 7 * (cs + gap);
+    const last = dayN(OK.reduce((a, r) => r.date > a ? r.date : a, '')), lastMon = last - ((new Date(last * 864e5).getUTCDay() + 6) % 7), first = lastMon - (nW - 1) * 7;
+    document.getElementById('calSub').textContent = `Die letzten ${nW === 53 ? '12' : '6'} Monate bis ${dDE(isoOf(last))}. Farbe nach Sportart, je kräftiger, desto mehr Kilometer.`;
+    const byDay = {}; OK.forEach(r => { const d = dayN(r.date); if (d >= first && d <= last) (byDay[d] = byDay[d] || []).push(r); });
+    const mxKm = Math.max(...Object.values(byDay).map(A => sum(A, r => r.km)));
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': 'Kalender', style: `max-width:${W}px`}, box);
+    ['Mo', '', 'Mi', '', 'Fr', '', 'So'].forEach((t, i) => t && (el('text', {x: 0, y: T + i * (cs + gap) + cs - 2}, svg).textContent = t));
+    let lastM = -1;
+    for (let w = 0; w < nW; w++) {
+      const mon = first + w * 7, m = new Date(mon * 864e5).getUTCMonth();
+      if (m !== lastM && w < nW - 2 && !(w === 0 && new Date((mon + 14) * 864e5).getUTCMonth() !== m)) { el('text', {x: L + w * (cs + gap), y: 11}, svg).textContent = MON[m]; lastM = m; }
+      for (let k = 0; k < 7; k++) {
+        const d = mon + k; if (d > last) continue;
+        const A = byDay[d], cx = L + w * (cs + gap), cy = T + k * (cs + gap);
+        if (!A) { el('rect', {x: cx, y: cy, width: cs, height: cs, rx: 2, fill: css('--line')}, svg); continue; }
+        const km = sum(A, r => r.km), byC = {}; A.forEach(r => byC[r.cat] = (byC[r.cat] || 0) + r.km);
+        const c = Object.keys(byC).sort((a, b) => byC[b] - byC[a])[0];
+        el('rect', {x: cx, y: cy, width: cs, height: cs, rx: 2, fill: col(c), opacity: .35 + .65 * Math.sqrt(km / mxKm)}, svg);
+        bindHit(el('rect', {x: cx - gap / 2, y: cy - gap / 2, width: cs + gap, height: cs + gap, fill: 'transparent'}, svg), box, svg, W, H, cx + cs / 2, cy,
+          () => `<b>${dDE(isoOf(d))}</b> · ${de(km, 1)} km<br>${A.map(r => esc(r.name)).join('<br>')}<br><small>Antippen für Details</small>`,
+          () => A.length === 1 ? showAct(A[0].id) : showList(dDE(isoOf(d)), A), `${dDE(isoOf(d))}: ${de(km, 1)} km`);
+      }
+    }
+    const days = Object.keys(byDay).length, span = last - first + 1;
+    document.getElementById('calLegend').innerHTML = `<span><b class="num">${days}</b> aktive Tage von ${span}</span><span><b class="num">${de(sum(Object.values(byDay).flat(), r => r.km))}</b> km im Zeitraum</span>` + legendHTML(CATS.filter(c => Object.values(byDay).flat().some(r => r.cat === c)));
+  })();
+}
+
+// ---------- gemeinsame Helfer ----------
+const BEG = {
+  'Skateboard': [[1000, '1 km'], [10000, '10 km'], [21097, 'Halbmarathon'], [42195, 'Marathon'], [50000, '50 km'], [100000, '100 km'], [200000, '200 km']],
+  'Laufen': [[400, '400 m'], [1000, '1 km'], [5000, '5 km'], [10000, '10 km'], [21097, 'Halbmarathon'], [30000, '30 km'], [42195, 'Marathon']],
+};
+const WDN = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const hhmm = h => { const m = Math.round(h * 60), d = Math.floor(m / 1440), r = m % 1440; return `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`; };
+const endH = r => r.hour + r.elapsed_s / 3600;
+const BYDATE = [...OK].sort((a, b) => a.start.localeCompare(b.start));
+// Bestzeit-Stufen: chronologisch jede neue Bestzeit je Distanz
+function pbSteps(cat, d) {
+  const k = 'be_' + d, out = []; let best = Infinity;
+  BYDATE.filter(r => r.cat === cat && r[k]).forEach(r => { if (r[k] < best) { out.push({r, t: r[k], imp: best < Infinity ? best - r[k] : 0}); best = r[k]; } });
+  return out;
+}
+// Meilensteine
+const MS = (() => {
+  const ms = [], add = (r, t, x, c) => ms.push({r, t, x, c: c || r.cat});
+  add(BYDATE[0], 'Die erste Aktivität', `„${BYDATE[0].name}“ · ${de(BYDATE[0].km, 1)} km ${BYDATE[0].cat}`);
+  CATS.forEach(c => { const r = BYDATE.find(q => q.cat === c); if (r && r !== BYDATE[0]) add(r, `Erstes Mal ${c}`, `„${r.name}“ · ${de(r.km, 1)} km`); });
+  const cum = (filter, ths, label, c) => { let acc = 0, i = 0; BYDATE.filter(filter).forEach(r => { acc += r.km; while (i < ths.length && acc >= ths[i]) { add(r, `${de(ths[i])} km ${label}`, `erreicht mit „${r.name}“`, c); i++; } }); };
+  cum(() => true, [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000], 'insgesamt', 'all');
+  cum(r => r.cat === 'Skateboard', [1000, 2000, 3000, 5000, 7500, 10000], 'auf dem Board');
+  cum(r => r.cat === 'Laufen', [100, 250, 500, 1000], 'gelaufen');
+  const first = (c, f, t) => { const r = BYDATE.find(q => q.cat === c && f(q)); if (r) add(r, t, `„${r.name}“ · ${de(r.km, 1)} km`); };
+  [25, 50, 100, 200].forEach(k => first('Skateboard', r => r.km >= k, `Erste Skate-Tour über ${k} km`));
+  first('Laufen', r => r.be_10000, 'Erster 10-km-Lauf');
+  first('Laufen', r => r.be_21097, 'Erster Halbmarathon');
+  first('Laufen', r => r.be_30000, 'Erster 30-km-Lauf');
+  first('Laufen', r => r.be_42195, 'Erster Marathon');
+  first('Skateboard', r => r.be_42195, 'Erster Skate-Marathon');
+  first('Laufen', r => r.be_21097 && r.be_21097 < 7200, 'Halbmarathon unter 2 Stunden');
+  first('Laufen', r => r.be_10000 && r.be_10000 < 3600, '10 km unter einer Stunde');
+  const br = BYDATE.find(r => r.ele_max > 1100); if (br) add(br, 'Auf dem Brocken', `„${br.name}“ · höchster Punkt ${de(br.ele_max)} m`);
+  const nt = BYDATE.find(r => r.night_km >= 5); if (nt) add(nt, 'Erste lange Nachtsession', `${de(nt.night_km, 1)} km im Dunkeln · „${nt.name}“`);
+  const lg = BYDATE.reduce((a, r) => r.km > a.km ? r : a); add(lg, 'Die längste Aktivität bisher', `„${lg.name}“ · ${de(lg.km, 1)} km`);
+  const seen = new Set();
+  return ms.filter(m => { const k = m.t; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.r.start.localeCompare(b.r.start));
+})();
+
+// ---------- Jahresziel ----------
+const GOAL = {year: 2027, cat: 'Skateboard', km: 6000};
+let GOALZOOM = false;
+document.querySelectorAll('#goalZoom button').forEach(b => b.onclick = () => { GOALZOOM = b.dataset.z === '1'; document.querySelectorAll('#goalZoom button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); goal(); });
+function goal() {
+  const box = document.getElementById('goal'); box.innerHTML = '';
+  const Y = GOAL.year, ys = dayN(`${Y}-01-01`), len = dayN(`${Y + 1}-01-01`) - ys, today = dayN(new Date().toISOString());
+  const inYear = y => OK.filter(r => r.cat === GOAL.cat && r.date.startsWith(String(y)));
+  const cur = inYear(Y), prev = inYear(Y - 1), prevKm = sum(prev, r => r.km), curKm = sum(cur, r => r.km);
+  const el_ = today - ys + 1, started = el_ > 0, done = el_ >= len;
+  document.getElementById('goalTitle').textContent = `Ziel ${Y}: ${de(GOAL.km)} km ${GOAL.cat}`;
+  const wk = GOAL.km / (len / 7), mo = GOAL.km / 12;
+  const mm = {}; OK.filter(r => r.cat === GOAL.cat).forEach(r => mm[r.date.slice(0, 7)] = (mm[r.date.slice(0, 7)] || 0) + r.km);
+  const bestM = Object.entries(mm).sort((a, b) => b[1] - a[1])[0];
+  let kp, note;
+  if (!started) {
+    note = `Start in ${-el_ + 1} Tagen. Dafür braucht es jeden Monat so viel wie in deinem bisher stärksten Monat (${MONL[+bestM[0].slice(5) - 1]} ${bestM[0].slice(0, 4)}: ${de(bestM[1])} km), nur eben zwölfmal. Gestrichelt: der Sollweg. Zum Vergleich: ${Y - 1} und ${Y - 2}.`;
+    kp = [[`${de(wk)} km`, 'pro Woche nötig'], [`${de(mo)} km`, 'pro Monat nötig'], [`${de(prevKm / 52)} km`, `pro Woche in ${Y - 1}`], [`${de(GOAL.km / prevKm, 1)}×`, `so viel wie ${Y - 1}`]];
+  } else {
+    const soll = GOAL.km * Math.min(el_, len) / len, prog = curKm / Math.min(el_, len) * len, diff = curKm - soll;
+    note = done ? `${Y} ist vorbei: ${de(curKm)} von ${de(GOAL.km)} km.` : `Noch ${len - el_} Tage. Gestrichelt: der Sollweg, hell gestrichelt: Hochrechnung bei deinem bisherigen Schnitt.`;
+    kp = [[`${de(curKm)} km`, `${de(curKm / GOAL.km * 100)} % geschafft`], [`${diff >= 0 ? '+' : '−'}${de(Math.abs(diff))} km`, diff >= 0 ? 'Vorsprung auf Soll' : 'Rückstand auf Soll'], [`${de(prog)} km`, 'Prognose Jahresende'], [`${de(Math.max(0, GOAL.km - curKm) / Math.max(1, (len - el_) / 7))} km`, 'pro Woche ab jetzt nötig']];
+  }
+  document.getElementById('goalNote').textContent = note;
+  document.getElementById('goalKpis').innerHTML = kp.map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('');
+  const W = Math.max(box.clientWidth, 280), H = 260, L = 52, R = 14, T = 14, B = 26;
+  const zTop = Math.max(curKm, prevKm, sum(inYear(Y - 2), r => r.km)) * 1.15, zst = zTop > 2000 ? 500 : zTop > 800 ? 200 : 100;
+  const ymax = GOALZOOM ? Math.ceil(zTop / zst) * zst : Math.ceil(Math.max(GOAL.km, curKm) * 1.05 / 1000) * 1000, x = d => L + (W - L - R) * d / len, y = v => T + (H - T - B) * (1 - v / ymax);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': `Jahresziel ${Y}`}, box);
+  const st = GOALZOOM ? zst : ymax > 4000 ? 1000 : 500;
+  for (let v = 0; v <= ymax; v += st) { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css(v ? '--line' : '--line-2')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = de(v); }
+  for (let m = 0; m < 12; m++) { const d = dayN(`${Y}-${String(m + 1).padStart(2, '0')}-01`) - ys; el('line', {x1: x(d), x2: x(d), y1: T, y2: H - B, stroke: css('--line')}, svg); if (W > 500 || m % 2 === 0) el('text', {x: x(d) + 3, y: H - 6}, svg).textContent = MON[m]; }
+  const gEnd = Math.min(len, len * ymax / GOAL.km), gV = GOAL.km * gEnd / len;
+  el('line', {x1: x(0), y1: y(0), x2: x(gEnd), y2: y(gV), stroke: css('--lamp'), 'stroke-dasharray': '5 6', 'stroke-width': 1.5}, svg);
+  el('text', {x: Math.min(x(gEnd) + 6, x(len) - 4), y: y(gV) + (gEnd < len ? 14 : -8), 'text-anchor': gEnd < len ? 'start' : 'end', fill: css('--lamp')}, svg).textContent = gEnd < len ? `Soll ${de(gV)} km am ${dDE(isoOf(ys + Math.round(gEnd))).slice(0, 6)} ↑` : `Ziel ${de(GOAL.km)} km`;
+  const stepLine = (A, yr, color, w) => { const s0 = dayN(`${yr}-01-01`); let acc = 0; const d = [`M${x(0)},${y(0)}`]; A.sort((a, b) => a.start.localeCompare(b.start)).forEach(r => { d.push(`H${x(dayN(r.date) - s0)}V${y(acc += r.km)}`); }); return {d, acc}; };
+  const pv = stepLine([...prev], Y - 1); pv.d.push(`H${x(len)}`);
+  el('path', {d: pv.d.join(''), fill: 'none', stroke: css('--muted'), 'stroke-width': 1.6}, svg);
+  el('text', {x: x(len) - 4, y: y(pv.acc) - 6, 'text-anchor': 'end', fill: css('--muted')}, svg).textContent = `${Y - 1}: ${de(pv.acc)} km`;
+  const p2 = stepLine([...inYear(Y - 2)], Y - 2); p2.d.push(`H${x(len)}`);
+  el('path', {d: p2.d.join(''), fill: 'none', stroke: '#8a6fd1', 'stroke-width': 1.6, 'stroke-dasharray': '1 0'}, svg);
+  el('text', {x: x(len) - 4, y: Math.min(y(p2.acc) - 6, y(pv.acc) + 14), 'text-anchor': 'end', fill: '#8a6fd1'}, svg).textContent = `${Y - 2}: ${de(p2.acc)} km`;
+  if (started) {
+    const cv = stepLine([...cur], Y), end = Math.min(el_, len); cv.d.push(`H${x(end)}`);
+    el('path', {d: cv.d.join(''), fill: 'none', stroke: col(GOAL.cat), 'stroke-width': 2.5}, svg);
+    if (!done && end > 6) { const prog = curKm / end * len; el('line', {x1: x(end), y1: y(curKm), x2: x(len), y2: y(Math.min(prog, ymax)), stroke: col(GOAL.cat), 'stroke-dasharray': '2 5', 'stroke-width': 2, opacity: .7}, svg); }
+  }
+  for (let m = 0; m < 12; m++) {
+    const a = dayN(`${Y}-${String(m + 1).padStart(2, '0')}-01`) - ys, b = m < 11 ? dayN(`${Y}-${String(m + 2).padStart(2, '0')}-01`) - ys : len;
+    const key = `${Y}-${String(m + 1).padStart(2, '0')}`, pkey = `${Y - 1}-${String(m + 1).padStart(2, '0')}`;
+    const curM = cur.filter(r => r.date.startsWith(key)), prM = prev.filter(r => r.date.startsWith(pkey)), list = curM.length ? curM : prM;
+    const sollEnd = GOAL.km * b / len, prevTo = sum(prev.filter(r => r.date.slice(0, 7) <= pkey), r => r.km), p2key = `${Y - 2}-${String(m + 1).padStart(2, '0')}`, prev2To = sum(inYear(Y - 2).filter(r => r.date.slice(0, 7) <= p2key), r => r.km);
+    bindHit(el('rect', {x: x(a), y: T, width: x(b) - x(a), height: H - T - B, fill: 'transparent'}, svg), box, svg, W, H, (x(a) + x(b)) / 2, y(sollEnd),
+      () => `<b>${MONL[m]} ${Y}</b><br>Soll bis Monatsende: ${de(sollEnd)} km${started ? `<br>Ist: ${de(sum(cur.filter(r => r.date.slice(0, 7) <= key), r => r.km))} km` : ''}<br>${Y - 1} bis dahin: ${de(prevTo)} km<br>${Y - 2} bis dahin: ${de(prev2To)} km${list.length ? `<br><small>Antippen für ${MONL[m]} ${curM.length ? Y : Y - 1}</small>` : ''}`,
+      () => list.length && showList(`${GOAL.cat}: ${MONL[m]} ${curM.length ? Y : Y - 1}`, list), `${MONL[m]}: Soll ${de(sollEnd)} km`);
+  }
+  document.getElementById('goalLegend').innerHTML = `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${css('--lamp')}"></span>Sollweg</span><span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${col(GOAL.cat)}"></span>${Y}</span><span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:${css('--muted')}"></span>${Y - 1}</span><span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:#8a6fd1"></span>${Y - 2}</span>`;
+}
+
+// ---------- Meilensteine / Bestzeiten / Jahre (einmalig) ----------
+function staticInit() {
+  let yr = '';
+  document.getElementById('timeline').innerHTML = [...MS].reverse().map(m => {
+    const y = m.r.date.slice(0, 4), head = y !== yr ? `<div class="tl-y">${y}</div>` : ''; yr = y;
+    return `${head}<button class="tl-i" data-id="${m.r.id}"><span class="dot" style="background:${m.c === 'all' ? css('--lamp') : col(m.c)}"></span><b>${esc(m.t)}</b><span class="d">${dDE(m.r.date).slice(0, 6)}</span><small>${esc(m.x)}</small></button>`;
+  }).join('');
+  document.querySelectorAll('#timeline .tl-i').forEach(b => b.onclick = () => showAct(b.dataset.id));
+  const tabs = document.getElementById('pbTabs');
+  tabs.innerHTML = Object.keys(BEG).map((c, i) => `<button class="more" data-c="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
+  const renderPB = c => {
+    document.getElementById('pbHist').innerHTML = BEG[c].map(([d, lab]) => {
+      const st = pbSteps(c, d); if (!st.length) return '';
+      const best = st[st.length - 1], tot = st.length > 1 ? st[0].t - best.t : 0;
+      return `<div class="pb-row"><div class="h"><b>${lab}</b><span>${hms(best.t)}${tot ? ` · ${hms(tot)} schneller als die erste Zeit` : ''}</span></div><div class="chips">${st.map((s, i) => `${i ? '<span class="arr">→</span>' : ''}<button data-id="${s.r.id}" class="${i === st.length - 1 ? 'cur' : ''}"><span class="n">${hms(s.t)}</span><span class="s">${dDE(s.r.date)}${s.imp ? ` · <span class="imp">−${hms(s.imp)}</span>` : ''}</span></button>`).join('')}</div></div>`;
+    }).join('');
+    document.querySelectorAll('#pbHist .chips button').forEach(b => b.onclick = () => showAct(b.dataset.id));
+  };
+  tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderPB(b.dataset.c); });
+  renderPB(Object.keys(BEG)[0]);
+  const yrs = [...new Set(OK.map(r => r.date.slice(0, 4)))].sort().reverse();
+  document.getElementById('years').innerHTML = yrs.map(y => { const A = OK.filter(r => r.date.startsWith(y)); return `<button data-y="${y}"><span>Rückblick</span><b>${y}</b><span>${de(sum(A, r => r.km))} km · ${A.length} Aktivitäten</span></button>`; }).join('');
+  document.querySelectorAll('#years button').forEach(b => b.onclick = () => openView({type: 'wrapped', year: b.dataset.y}));
+  clockRecs();
+}
+
+// ---------- Jahresrückblick ----------
+function renderWrapped(y) {
+  document.getElementById('sheetTitle').textContent = `Rückblick ${y}`;
+  const A = OK.filter(r => r.date.startsWith(y)), P = OK.filter(r => r.date.startsWith(String(+y - 1)));
+  const km = sum(A, r => r.km), pkm = sum(P, r => r.km), h = sum(A, r => r.moving_s) / 3600;
+  const cards = [];
+  const card = (eb, big, txt, btn) => cards.push(`<div class="wcard"><span class="eyebrow">${eb}</span><div class="big">${big}</div>${txt ? `<p>${txt}</p>` : ''}${btn || ''}</div>`);
+  card(`Dein Jahr ${y}`, `${de(km)} km`, `${A.length} Aktivitäten, ${de(h)} Stunden in Bewegung.${pkm ? ` ${km >= pkm ? 'Plus' : 'Minus'} ${de(Math.abs(km / pkm - 1) * 100)} % gegenüber ${+y - 1}.` : ''}`, `<button class="link" data-list="all">Alle Aktivitäten zeigen →</button>`);
+  const byC = CATS.map(c => [c, sum(A.filter(r => r.cat === c), r => r.km)]).filter(x => x[1] > 0), mxC = Math.max(...byC.map(x => x[1]));
+  cards.push(`<div class="wcard"><span class="eyebrow">Sportarten</span>${byC.map(([c, v]) => `<div class="wbar"><span>${c}</span><i style="width:${v / mxC * 100}%;background:${col(c)}"></i><span>${de(v)} km</span></div>`).join('')}</div>`);
+  const lg = A.reduce((a, r) => r.km > a.km ? r : a);
+  card('Längste Aktivität', `${de(lg.km, 1)} km`, `„${esc(lg.name)}“ am ${dDE(lg.date)}, ${lg.cat}.`, `<button class="link" data-id="${lg.id}">Öffnen →</button>`);
+  const mm = {}; A.forEach(r => (mm[r.date.slice(0, 7)] = mm[r.date.slice(0, 7)] || []).push(r));
+  const bm = Object.entries(mm).sort((a, b) => sum(b[1], r => r.km) - sum(a[1], r => r.km))[0];
+  card('Stärkster Monat', MONL[+bm[0].slice(5) - 1], `${de(sum(bm[1], r => r.km))} km in ${bm[1].length} Aktivitäten.`, `<button class="link" data-list="m:${bm[0]}">Liste →</button>`);
+  const days = [...new Set(A.map(r => dayN(r.date)))].sort((a, b) => a - b); let run = 1, best = 1, bestEnd = days[0];
+  for (let i = 1; i < days.length; i++) { run = days[i] === days[i - 1] + 1 ? run + 1 : 1; if (run > best) { best = run; bestEnd = days[i]; } }
+  card('Aktive Tage', `${days.length}`, `${best > 1 ? `Längste Serie: ${best} Tage am Stück, bis ${dDE(isoOf(bestEnd))}.` : 'Jeder Tag eine eigene Geschichte.'}`);
+  const pbs = [];
+  Object.keys(BEG).forEach(c => BEG[c].forEach(([d, lab]) => { const st = pbSteps(c, d).filter(s => s.r.date.startsWith(y)); if (st.length) pbs.push({c, lab, s: st[st.length - 1], n: st.length}); }));
+  if (pbs.length) cards.push(`<div class="wcard"><span class="eyebrow">Neue Bestzeiten</span><div class="big">${sum(pbs, p => p.n)}</div><p>Bestzeit-Verbesserungen in ${y}. Jeweils die letzte:</p><div class="recs">${pbs.map(p => `<button data-id="${p.s.r.id}"><span>${p.c} ${p.lab}</span><b>${hms(p.s.t)}</b><small>${dDE(p.s.r.date)}${p.s.imp ? ` · ${hms(p.s.imp)} schneller als vorher` : ' · erste Zeit'}</small></button>`).join('')}</div></div>`);
+  const nk = sum(A, r => r.night_km), late = A.reduce((a, r) => endH(r) > endH(a) ? r : a);
+  card('Im Dunkeln', `${de(nk)} km`, `${de(nk / km * 100)} % deiner Kilometer nach der Dämmerung. Am spätesten zu Ende: „${esc(late.name)}“ um ${hhmm(endH(late))} Uhr.`, `<button class="link" data-id="${late.id}">Öffnen →</button>`);
+  const wd = WDN.map((_, i) => sum(A.filter(r => r.weekday === i), r => r.km)), bw = wd.indexOf(Math.max(...wd));
+  const hrs = A.map(r => r.hour).sort((a, b) => a - b), med = hrs[Math.floor(hrs.length / 2)];
+  card('Dein Rhythmus', WDN[bw], `Dein Kilometer-Tag. Typischer Start gegen ${hhmm(med)} Uhr.`);
+  const gain = sum(A, r => r.gain_m);
+  if (gain > 300) card('Höhenmeter', `${de(gain)} m`, `Das ist ${de(gain / 1141, 1)}-mal der Brocken von Meereshöhe aus.`);
+  const ms = MS.filter(m => m.r.date.startsWith(y));
+  if (ms.length) cards.push(`<div class="wcard"><span class="eyebrow">Meilensteine ${y}</span><div class="recs">${ms.map(m => `<button data-id="${m.r.id}"><span>${esc(m.t)}</span><b>${dDE(m.r.date).slice(0, 6)}</b><small>${esc(m.x)}</small></button>`).join('')}</div></div>`);
+  body.innerHTML = cards.join('');
+  body.querySelectorAll('[data-id]').forEach(b => b.onclick = () => showAct(b.dataset.id));
+  body.querySelectorAll('[data-list]').forEach(b => b.onclick = () => { const v = b.dataset.list; v === 'all' ? showList(`Alle Aktivitäten ${y}`, A) : showList(`${MONL[+v.slice(7) - 1]} ${y}`, mm[v.slice(2)]); });
+}
+
+// ---------- Tag und Nacht ----------
+const HOME = [52.2643, 10.5236];
+function berlinOffset(ms) { const d = new Date(ms), Y = d.getUTCFullYear(); const lastSun = m => { const t = new Date(Date.UTC(Y, m + 1, 0, 1)); return t.getTime() - t.getUTCDay() * 864e5; }; return ms >= lastSun(2) && ms < lastSun(9) ? 2 : 1; }
+function sunHours(dn) {   // dn = Tagesnummer (UTC-Mitternacht), Rückgabe lokale Stunden Aufgang/Untergang
+  const rad = Math.PI / 180, lat = HOME[0], lon = HOME[1];
+  const n = dn + 2440587.5 + .5 - 2451545.0 + .0008, Js = Math.round(n) - lon / 360;
+  const M = (357.5291 + .98560028 * Js) % 360, C = 1.9148 * Math.sin(M * rad) + .02 * Math.sin(2 * M * rad) + .0003 * Math.sin(3 * M * rad);
+  const lam = (M + C + 180 + 102.9372) % 360, Jt = 2451545 + Js + .0053 * Math.sin(M * rad) - .0069 * Math.sin(2 * lam * rad);
+  const sd = Math.sin(lam * rad) * Math.sin(23.4397 * rad), cd = Math.cos(Math.asin(sd));
+  const w0 = Math.acos((Math.sin(-.833 * rad) - Math.sin(lat * rad) * sd) / (Math.cos(lat * rad) * cd)) / rad;
+  const toLocal = J => { const ms = (J - 2440587.5) * 864e5; return (ms - dn * 864e5) / 36e5 + berlinOffset(ms); };
+  return [toLocal(Jt - w0 / 360), toLocal(Jt + w0 / 360)];
+}
+function dayNight() {
+  const box = document.getElementById('daynight'); box.innerHTML = '';
+  const last = dayN(OK.reduce((a, r) => r.date > a ? r.date : a, '')), first = last - 364;
+  const A = OK.filter(r => dayN(r.date) >= first);
+  const W = Math.max(box.clientWidth, 280), L = 40, R = 10, T = 22, B = 8, H = W < 500 ? 420 : 460;
+  const x = h => L + (W - L - R) * h / 24, y = d => T + (H - T - B) * (d - first) / (last - first + 1), rowH = Math.max(2.5, (H - T - B) / 365 * 1.6);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': 'Tag und Nacht: Uhrzeit jeder Aktivität'}, box);
+  const sun = []; for (let d = first; d <= last + 1; d++) sun.push([d, ...sunHours(d)]);
+  el('rect', {x: L, y: T, width: W - L - R, height: H - T - B, fill: 'rgba(244,196,126,.07)'}, svg);
+  el('path', {d: `M${x(0)},${y(first)}` + sun.map(([d, r]) => `L${x(r)},${y(d)}`).join('') + `L${x(0)},${y(last + 1)}Z`, fill: '#000', opacity: .6}, svg);
+  el('path', {d: `M${x(24)},${y(first)}` + sun.map(([d, , s]) => `L${x(s)},${y(d)}`).join('') + `L${x(24)},${y(last + 1)}Z`, fill: '#000', opacity: .6}, svg);
+  [1, 2].forEach(k => el('path', {d: sun.map((v, i) => `${i ? 'L' : 'M'}${x(v[k])},${y(v[0])}`).join(''), fill: 'none', stroke: css('--lamp'), 'stroke-width': 1.2, 'stroke-dasharray': '3 4', opacity: .8}, svg));
+  [0, 3, 6, 9, 12, 15, 18, 21, 24].forEach(hh => { el('line', {x1: x(hh), x2: x(hh), y1: T, y2: H - B, stroke: css('--line')}, svg); if (W > 500 || hh % 6 === 0) el('text', {x: x(hh), y: 12, 'text-anchor': 'middle'}, svg).textContent = `${hh}`; });
+  let lm = -1; for (let d = first; d <= last; d++) { const m = new Date(d * 864e5).getUTCMonth(); if (m !== lm && new Date(d * 864e5).getUTCDate() <= 7) { el('text', {x: 0, y: y(d) + 9}, svg).textContent = MON[m]; el('line', {x1: L, x2: W - R, y1: y(d), y2: y(d), stroke: css('--line')}, svg); lm = m; } }
+  const mid = sun[Math.floor(sun.length * .45)];
+  if (W >= 500) el('text', {x: x(mid[2]) + 6, y: y(mid[0]), fill: css('--lamp')}, svg).textContent = 'Sonnenuntergang';
+  A.forEach(r => {
+    const d = dayN(r.date), s = r.hour, e = endH(r), segs = e <= 24 ? [[d, s, e]] : [[d, s, 24], [d + 1, 0, Math.min(e - 24, 24)]];
+    segs.forEach(([dd, a, b]) => {
+      if (dd > last) return;
+      const xa = x(a), w = Math.max(x(b) - xa, 3), yy = y(dd) - rowH / 2;
+      el('rect', {x: xa, y: yy, width: w, height: rowH, rx: 1, fill: col(r.cat)}, svg);
+      bindHit(el('rect', {x: xa - 2, y: yy - 3, width: w + 4, height: rowH + 6, fill: 'transparent'}, svg), box, svg, W, H, xa + w / 2, yy,
+        () => `<b>${esc(r.name)}</b><br>${dDE(r.date)} · ${hhmm(s)} bis ${hhmm(e)} Uhr<br>${de(r.km, 1)} km${r.night_km > .1 ? `, davon ${de(r.night_km, 1)} km im Dunkeln` : ''}<br><small>Antippen für Details</small>`, () => showAct(r.id), `${r.name}, ${hhmm(s)} bis ${hhmm(e)} Uhr`);
+    });
+  });
+  const km = sum(A, r => r.km), nk = sum(A, r => r.night_km);
+  document.getElementById('dnNote').textContent = `Jede Aktivität der letzten 12 Monate als Balken von Start bis Ende. Dunkel hinterlegt: die Zeit zwischen Sonnenuntergang und Sonnenaufgang in Braunschweig. ${de(nk / km * 100)} % der Kilometer lagen im Dunkeln.`;
+  document.getElementById('dnLegend').innerHTML = legendHTML(CATS.filter(c => A.some(r => r.cat === c)));
+  // Anteil je Monat
+  const months = []; for (let i = 11; i >= 0; i--) { const dt = new Date(last * 864e5); dt.setUTCDate(1); dt.setUTCMonth(dt.getUTCMonth() - i); months.push(dt.toISOString().slice(0, 7)); }
+  const M = months.map(m => OK.filter(r => r.date.startsWith(m)));
+  const share = M.map(a => { const k = sum(a, r => r.km); return k ? Math.round(sum(a, r => r.night_km) / k * 100) : 0; });
+  bars('nightShare', months.map((m, i) => W < 500 && i % 2 ? '' : MON[+m.slice(5) - 1]), share, css('--lamp'),
+    (i, v) => `<b>${MONL[+months[i].slice(5) - 1]} ${months[i].slice(0, 4)}</b><br>${v} % im Dunkeln<br>${de(sum(M[i], r => r.night_km), 1)} von ${de(sum(M[i], r => r.km), 1)} km`,
+    i => showList(`Im Dunkeln: ${MONL[+months[i].slice(5) - 1]} ${months[i].slice(0, 4)}`, M[i].filter(r => r.night_km > .1).length ? M[i].filter(r => r.night_km > .1) : M[i]), (i, v) => `${MONL[+months[i].slice(5) - 1]}: ${v} %`);
+}
+function clockRecs() {
+  const A = OK.filter(r => r.elapsed_s > 0);
+  const early = A.reduce((a, r) => r.hour < a.hour ? r : a), late = A.filter(r => r.elapsed_s < 12 * 3600).reduce((a, r) => endH(r) > endH(a) ? r : a);
+  const dark = A.reduce((a, r) => r.night_km > a.night_km ? r : a), lateStart = A.reduce((a, r) => r.hour > a.hour ? r : a);
+  const share = A.filter(r => r.km >= 5).reduce((a, r) => r.night_km / r.km > a.night_km / a.km ? r : a);
+  const rows = [
+    ['Frühester Start', `${hhmm(early.hour)} Uhr`, early],
+    ['Spätester Start', `${hhmm(lateStart.hour)} Uhr`, lateStart],
+    ['Spätestes Ende', `${hhmm(endH(late))} Uhr`, late],
+    ['Meiste km im Dunkeln', `${de(dark.night_km, 1)} km`, dark],
+    ['Dunkelste Session ab 5 km', `${de(share.night_km / share.km * 100)} %`, share],
+  ];
+  document.getElementById('clockRecs').innerHTML = rows.map(([t, v, r]) => `<button data-id="${r.id}"><span>${t}</span><b>${v}</b><small>„${esc(r.name)}“ · ${dDE(r.date)}${t === 'Spätestes Ende' && endH(r) >= 24 ? ' (Start am Vortag)' : ''} · ${r.cat}</small></button>`).join('');
+  document.querySelectorAll('#clockRecs button').forEach(b => b.onclick = () => showAct(b.dataset.id));
+}
+
+// ---------- So weit bist du gekommen ----------
+const DEST = [['Hamburg', 53.5511, 9.9937], ['Berlin', 52.52, 13.405], ['Amsterdam', 52.3676, 4.9041], ['Prag', 50.0755, 14.4378], ['München', 48.1351, 11.582], ['Paris', 48.8566, 2.3522], ['London', 51.5074, -0.1278], ['Wien', 48.2082, 16.3738], ['Stockholm', 59.3293, 18.0686], ['Rom', 41.9028, 12.4964], ['Barcelona', 41.3874, 2.1686], ['Palma', 39.5696, 2.6502], ['Moskau', 55.7558, 37.6173], ['Istanbul', 41.0082, 28.9784], ['Nordkap', 71.1712, 25.7838], ['Lissabon', 38.7223, -9.1393], ['Reykjavík', 64.1466, -21.9426], ['Marrakesch', 31.6295, -7.9811], ['Kairo', 30.0444, 31.2357], ['New York', 40.7128, -74.006]];
+const hav = (a, b) => { const r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r, h = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+const DESTD = DEST.map(([n, a, b]) => ({n, d: hav(HOME, [a, b])})).sort((p, q) => p.d - q.d);
+function journeys() {
+  const box = document.getElementById('journey'); box.innerHTML = '';
+  const rows = [['Alles zusammen', css('--lamp'), sum(OK, r => r.km)], ['Skateboard', col('Skateboard'), sum(OK.filter(r => r.cat === 'Skateboard'), r => r.km)], ['Laufen', col('Laufen'), sum(OK.filter(r => r.cat === 'Laufen'), r => r.km)], [`Ziel ${GOAL.year}`, css('--muted'), GOAL.km]];
+  const mx = Math.max(...rows.map(r => r[2])) * 1.04, W = Math.max(box.clientWidth, 280), narrow = W < 600;
+  const L = narrow ? 8 : 130, R = 40, T = narrow ? 96 : 84, rh = narrow ? 46 : 34, H = T + rows.length * rh + 6;
+  const x = v => L + (W - L - R) * v / mx;
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Deine Kilometer als Luftlinie ab Braunschweig'}, box);
+  let lastX = -99;
+  DESTD.filter(d => d.d < mx).forEach(d => {
+    const xx = x(d.d); el('line', {x1: xx, x2: xx, y1: T - 8, y2: H - 4, stroke: css('--line-2'), 'stroke-dasharray': '2 4'}, svg);
+    if (xx - lastX < 11) return; lastX = xx;
+    const t = el('text', {x: xx, y: T - 12, transform: `rotate(-50 ${xx} ${T - 12})`}, svg); t.textContent = `${d.n} ${de(d.d)}`;
+  });
+  rows.forEach(([n, c, v], i) => {
+    const yy = T + i * rh + (narrow ? 18 : 8), reached = DESTD.filter(d => d.d <= v).pop(), next = DESTD.find(d => d.d > v);
+    if (narrow) el('text', {x: L, y: yy - 6, fill: css('--ink-2')}, svg).textContent = `${n}: ${de(v)} km`;
+    else { el('text', {x: L - 10, y: yy + 12, 'text-anchor': 'end', fill: css('--ink-2')}, svg).textContent = n; }
+    el('rect', {x: L, y: yy, width: x(v) - L, height: 16, rx: 3, fill: c, opacity: i === 3 ? .35 : .85}, svg);
+    if (!narrow) el('text', {x: x(v) + 6, y: yy + 12, fill: css('--ink-2')}, svg).textContent = `${de(v)} km`;
+    bindHit(el('rect', {x: L, y: yy - 4, width: W - L - R, height: 24, fill: 'transparent'}, svg), box, svg, W, H, x(v), yy,
+      () => `<b>${n}: ${de(v)} km</b><br>${reached ? `Luftlinie bis ${reached.n} (${de(reached.d)} km) und ${de(v - reached.d)} km weiter` : 'Noch keine Stadt erreicht'}${next ? `<br>Bis ${next.n} fehlen ${de(next.d - v)} km` : ''}`,
+      () => i < 3 && showList(n, i === 0 ? OK : OK.filter(r => r.cat === n)), `${n}: ${de(v)} km`);
+  });
+  const tot = rows[0][2], sk = rows[1][2], reachedS = DESTD.filter(d => d.d <= sk).pop();
+  document.getElementById('farLede').textContent = `Deine Kilometer als Luftlinie ab Braunschweig. Allein mit dem Board wärst du bis ${reachedS ? reachedS.n : '…'} gekommen. ${(() => { const n = DESTD.find(d => d.d > GOAL.km), p = DESTD.filter(d => d.d <= GOAL.km).pop(); return n && n.d - GOAL.km < 400 ? `Mit dem Ziel für ${GOAL.year} käme das Board fast bis ${n.n}.` : p ? `Mit dem Ziel für ${GOAL.year} käme das Board bis hinter ${p.n}.` : ''; })()}`;
+  document.getElementById('farKpis').innerHTML = [[`${de(tot / 40075 * 100, 1)} %`, 'einmal um die Erde'], [`${de(tot / 384400 * 100, 2)} %`, 'bis zum Mond'], [`${de(sum(OK, r => r.moving_s) / 3600)} h`, 'in Bewegung'], [`${de(tot / 42.195)}`, 'Marathons in Summe']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('');
+}
+
+// ---------- Heatmap-Daten ----------
+const HEATCOL = ['#2c3d73', '#3e6fd0', '#8a5fd0', '#e0763a', '#f4c47e', '#fff4dc'];
+const heatB = n => n >= 17 ? 5 : n >= 9 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n === 2 ? 1 : 0;
+const HEAT = (() => {
+  const cnt = new Map(), cells = {};
+  OK.forEach(r => { const own = new Set(); cells[r.id] = r.track.map(([a, b]) => { const k = Math.round(a / .0006) * 100000 + Math.round(b / .0009); own.add(k); return k; }); own.forEach(k => cnt.set(k, (cnt.get(k) || 0) + 1)); });
+  return {cnt, cells};
+})();
+document.getElementById('heatLegend').innerHTML = ['1×', '2×', '3–4×', '5–8×', '9–16×', '17× und öfter'].map((t, i) => `<span><i style="background:${HEATCOL[i]}"></i>${t}</span>`).join('') + '<span style="color:var(--muted)">so oft bist du dort langgekommen</span>';
+
+// ---------- weekday / hours ----------
+function bars(boxId, labels, values, color, tipFn, clickFn, ariaFn) {
+  const box = document.getElementById(boxId); box.innerHTML = '';
+  const W = Math.max(box.clientWidth, 280), H = 230, L = 40, R = 6, T = 14, B = 24;
+  const mx = Math.max(...values), st = mx > 400 ? 200 : mx > 40 ? 20 : mx > 10 ? 5 : 2, ymax = Math.ceil(mx / st) * st;
+  const y = v => T + (H - T - B) * (1 - v / ymax);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'group'}, box);
+  for (let v = 0; v <= ymax; v += st) { el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css(v ? '--line' : '--line-2')}, svg); el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = de(v); }
+  const bw = (W - L - R) / values.length, gp = Math.min(10, bw * .25);
+  values.forEach((v, i) => {
+    const x = L + i * bw + gp / 2, w = bw - gp, c = typeof color === 'function' ? color(i) : color;
+    if (v > 0) { const rx = Math.min(3, w / 2, y(0) - y(v)); el('path', {d: `M${x},${y(0)} V${y(v) + rx} Q${x},${y(v)} ${x + rx},${y(v)} H${x + w - rx} Q${x + w},${y(v)} ${x + w},${y(v) + rx} V${y(0)} Z`, fill: c}, svg); }
+    if (labels[i]) el('text', {x: x + w / 2, y: H - 6, 'text-anchor': 'middle'}, svg).textContent = labels[i];
+    if (v > 0) bindHit(el('rect', {x: L + i * bw, y: T, width: bw, height: H - T - B, fill: 'transparent'}, svg), box, svg, W, H, x + w / 2, y(v), () => tipFn(i, v) + '<br><small>Antippen für die Liste</small>', () => clickFn(i), ariaFn(i, v));
+  });
+}
+function patterns() {
+  const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const wk = WD.map((_, i) => sum(OK.filter(r => r.weekday === i), r => r.km));
+  bars('weekday', WD, wk, css('--c-skate'), (i, v) => `<b>${WDL[i]}</b> · ${de(v)} km<br>${ALL.filter(r => r.weekday === i).length} Aktivitäten`, i => showList(`${WDL[i]}s`, ALL.filter(r => r.weekday === i)), (i, v) => `${WDL[i]}: ${de(v)} km`);
+  document.getElementById('wdNote').textContent = `${de((wk[4] + wk[5] + wk[6]) / sum(wk, x => x) * 100)} % aller Kilometer fallen auf Freitag bis Sonntag.`;
+  const hrs = Array.from({length: 24}, (_, h) => ALL.filter(r => Math.floor(r.hour) === h).length);
+  const nightH = h => h >= 21 || h < 6;
+  bars('hours', hrs.map((_, h) => h % 3 === 0 ? `${h}` : ''), hrs, h => nightH(h) ? css('--lamp') : css('--c-run'), (h, v) => `<b>${h}:00 bis ${h + 1}:00 Uhr</b><br>${v} Start${v > 1 ? 's' : ''}`, h => showList(`Start zwischen ${h} und ${h + 1} Uhr`, ALL.filter(r => Math.floor(r.hour) === h)), (h, v) => `${h} Uhr: ${v} Starts`);
+  const peak = hrs.indexOf(Math.max(...hrs));
+  document.getElementById('hourNote').textContent = `Meistens gehts zwischen ${peak} und ${peak + 1} Uhr los. Hell markiert: Starts zwischen 21 und 6 Uhr.`;
+  const skN = sum(OK.filter(r => r.cat === 'Skateboard'), r => r.night_km);
+  document.getElementById('nightLede').textContent = `${de(nightKm)} km hast du nach der Abenddämmerung zurückgelegt, ${de(skN)} km davon auf dem Board. Berechnet aus dem Sonnenstand an jedem GPS-Punkt.`;
+}
+
+// ---------- facts ----------
+function facts() {
+  const sk = OK.filter(r => r.cat === 'Skateboard'), runs = OK.filter(r => r.cat === 'Laufen');
+  const hh = BY['20652034476'];
+  const sk26 = sum(sk.filter(r => r.date.startsWith('2026')), r => r.km), skPrev = sum(sk.filter(r => r.date < '2026'), r => r.km);
+  const hundred = sk.filter(r => r.km >= 99.5).sort((a, b) => a.date.localeCompare(b.date));
+  const ten = runs.filter(r => r.be_10000).sort((a, b) => a.date.localeCompare(b.date)), firstTen = ten[0], bestTen = ten.reduce((a, r) => r.be_10000 < a.be_10000 ? r : a);
+  const brocken = ALL.filter(r => (r.ele_max || 0) > 1100);
+  const early = ALL.reduce((a, r) => r.hour < a.hour ? r : a);
+  const hmF = h => `${Math.floor(h)}:${String(Math.round(h % 1 * 60)).padStart(2, '0')}`;
+  const longSk = sk.filter(r => r.km >= 40), lowStop = longSk.reduce((a, r) => r.moving_s / r.elapsed_s > a.moving_s / a.elapsed_s ? r : a);
+  const marathon = runs.filter(r => r.km >= 42)[0];
+  const nonstop = OK.reduce((a, r) => r.nonstop_km > a.nonstop_km ? r : a);
+  const wkMap = {};
+  OK.forEach(r => { const d = new Date(r.date + 'T12:00:00Z'), wd = (d.getUTCDay() + 6) % 7; const mon = new Date(d - wd * 864e5).toISOString().slice(0, 10); (wkMap[mon] ||= []).push(r); });
+  const weeks = Object.entries(wkMap).map(([m, acts]) => ({from: m, to: new Date(Date.parse(m + 'T12:00:00Z') + 6 * 864e5).toISOString().slice(0, 10), acts, km: sum(acts, r => r.km)})).sort((a, b) => b.km - a.km);
+  const bestWeek = weeks[0], secondWeek = weeks[1].km;
+  const nightTop = OK.filter(r => r.id !== hh?.id).reduce((a, r) => r.night_km > a.night_km ? r : a);
+  const F = [
+    hh && [`${de(hh.km)} km`, `Die Hamburgtour am Stück: Start ${dDE(hh.date)} um ${tOf(hh.start)} Uhr in Braunschweig, ${hms(hh.elapsed_s)} später in Hamburg. ${de(hh.night_km)} km davon im Dunkeln.`, () => showAct(hh.id), 'Tour öffnen'],
+    [`${de(sk26)} km`, `Skateboard allein 2026, mehr als 2022 bis 2025 zusammen (${de(skPrev)} km).`, () => showList('Skateboard 2026', ALL.filter(r => r.cat === 'Skateboard' && r.date.startsWith('2026'))), 'Liste'],
+    [`${hundred.length} × 100+`, `Touren über 100 km auf dem Board: ${hundred.map(r => esc(r.name)).join(', ')}.`, () => showList('Touren über 100 km', hundred), 'Liste'],
+    [`${de(lowStop.moving_s / lowStop.elapsed_s * 100)} %`, `Rollzeit bei „${esc(lowStop.name)}“ über ${de(lowStop.km, 1)} km. Keine Tour ab 40 km hatte weniger Pausen.`, () => showAct(lowStop.id), 'Tour öffnen'],
+    [`−${hms(firstTen.be_10000 - bestTen.be_10000)}`, `Deine besten 10 km: von ${hms(firstTen.be_10000)} am ${dDE(firstTen.date)} auf ${hms(bestTen.be_10000)} am ${dDE(bestTen.date)}.`, () => showAct(bestTen.id), 'Lauf öffnen'],
+    marathon && [`${de(marathon.km, 1)} km`, `„${esc(marathon.name)}“ am ${dDE(marathon.date)}: einmal Marathondistanz zu Fuß, ${hms(marathon.elapsed_s)} unterwegs.`, () => showAct(marathon.id), 'Lauf öffnen'],
+    [`${new Set(brocken.map(r => r.date)).size} × Brocken`, `An ${new Set(brocken.map(r => r.date)).size} Tagen auf dem Gipfel, höchster Punkt ${de(Math.max(...brocken.map(r => r.ele_max)))} m.`, () => showList('Brocken', brocken), 'Liste'],
+    [`${hmF(early.hour)} Uhr`, `Frühester Start: „${esc(early.name)}“ am ${dDE(early.date)}.`, () => showAct(early.id), 'Öffnen'],
+    [`${de(nightTop.night_km, 1)} km`, `Nach der Hamburgtour die meisten Nachtkilometer: „${esc(nightTop.name)}“ am ${dDE(nightTop.date)}.`, () => showAct(nightTop.id), 'Öffnen'],
+    [`${de(nonstop.nonstop_km, 1)} km`, `Am Stück ohne eine Minute Pause: „${esc(nonstop.name)}“ am ${dDE(nonstop.date)}, ${hm(nonstop.nonstop_s)} durchgerollt.`, () => showAct(nonstop.id), 'Tour öffnen'],
+    [`${de(bestWeek.km)} km`, `Deine stärkste Woche: ${dDE(bestWeek.from)} bis ${dDE(bestWeek.to)}, ${bestWeek.acts.length} Aktivitäten. Die nächstbeste Woche hatte ${de(secondWeek)} km.`, () => showList('Stärkste Woche', bestWeek.acts), 'Liste'],
+    [`${de(sum(OK, r => r.km) / days, 1)} km`, `Durchschnitt pro aktivem Tag über ${days} Tage mit Aufzeichnung.`, null, ''],
+  ].filter(Boolean);
+  const box = document.getElementById('facts');
+  box.innerHTML = F.map(([b, p, fn, go], i) => fn ? `<button class="fact" data-i="${i}"><b>${b}</b><p>${p}</p><span class="go">${go} →</span></button>` : `<div class="fact"><b>${b}</b><p>${p}</p></div>`).join('');
+  box.querySelectorAll('button.fact').forEach(b => b.onclick = () => F[+b.dataset.i][2]());
+}
+
+// ---------- daily fact ----------
+(() => {
+  const D = JSON.parse(document.getElementById('dailyData').textContent);
+  const now = new Date(new Date().toLocaleString('en-US', {timeZone: 'Europe/Berlin'}));
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  let off = 0;
+  const idxOf = d => { const m = d.getUTCMonth(), dd = d.getUTCDate(); const ref = Date.UTC(2025, m, m === 1 && dd === 29 ? 28 : dd); return Math.round((ref - Date.UTC(2025, 0, 1)) / 864e5); };
+  function show() {
+    const d = new Date(today.getTime() + off * 864e5), i = idxOf(d), f = D[i];
+    const lbl = d.toLocaleDateString('de-DE', {day: 'numeric', month: 'long', timeZone: 'UTC'});
+    document.getElementById('dailyDate').textContent = off === 0 ? `Fakt des Tages · ${lbl}` : `Fakt für den ${lbl}`;
+    let t = f.t;
+    if (f.ann) { const n = d.getUTCFullYear() - +f.ann.slice(0, 4); t = n <= 0 ? 'An diesem Tag' : n === 1 ? 'Heute vor einem Jahr' : `Heute vor ${n} Jahren`; if (off !== 0 && n >= 1) t = n === 1 ? 'Vor einem Jahr' : `Vor ${n} Jahren`; }
+    document.getElementById('dailyT').textContent = t;
+    document.getElementById('dailyX').textContent = f.x;
+    document.getElementById('dailyN').textContent = `Fakt ${i + 1} von ${D.length}`;
+    const ob = document.getElementById('dailyOpen'); ob.hidden = !f.id || !BY[f.id]; ob.onclick = () => showAct(f.id);
+  }
+  document.getElementById('dailyPrev').onclick = () => { off--; show(); };
+  document.getElementById('dailyNext').onclick = () => { off++; show(); };
+  show();
+})();
+
+// ---------- map (zoom + pan) ----------
+const MV = {lat: 52.262, lon: 10.52, km: 30};           // view: centre + visible width in km
+const ZMIN = 2, ZMAX = 2600;
+const PLACES = [
+  ['Innenstadt', 52.2625, 10.5211, 0], ['Braunschweig', 52.2689, 10.5268, 25], ['Wolfenbüttel', 52.1625, 10.5340, 6], ['Peine', 52.3197, 10.2337, 8],
+  ['Wolfsburg', 52.4227, 10.7865, 8], ['Hildesheim', 52.1508, 9.9511, 15], ['Magdeburg', 52.1205, 11.6276, 15], ['Brocken', 51.7991, 10.6156, 10],
+  ['Uelzen', 52.9659, 10.5584, 30], ['Lüneburg', 53.2464, 10.4115, 30], ['Hamburg', 53.5511, 9.9937, 30], ['Gelsenkirchen', 51.5177, 7.0857, 60],
+  ['Neusiedler See', 47.85, 16.75, 60], ['Wien', 48.2082, 16.3738, 300], ['Palma', 39.5696, 2.6502, 60], ['Berlin', 52.52, 13.405, 300], ['München', 48.1351, 11.582, 400],
+];
+let mapState = null, MAPMODE = 'glow';
+const mapBox = OK.map(r => { let a0 = 90, a1 = -90, o0 = 180, o1 = -180; r.track.forEach(([a, b]) => { a0 = Math.min(a0, a); a1 = Math.max(a1, a); o0 = Math.min(o0, b); o1 = Math.max(o1, b); }); return {r, a0, a1, o0, o1}; });
+function map() {
+  const cv = document.getElementById('map'), wrap = cv.parentElement;
+  const cssW = cv.clientWidth || 1000, dpr = Math.min(devicePixelRatio || 1, 2);
+  const cssH = Math.round(Math.min(Math.max(cssW * .72, 360), 760));
+  cv.style.height = cssH + 'px';
+  const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr); cv.width = W; cv.height = H;
+  const k = Math.cos(MV.lat * Math.PI / 180), pxPerKm = W / MV.km;
+  const P = ([a, b]) => [W / 2 + (b - MV.lon) * k * 111.32 * pxPerKm, H / 2 - (a - MV.lat) * 111.32 * pxPerKm];
+  const halfLon = MV.km / 2 / (k * 111.32), halfLat = (MV.km * H / W) / 2 / 111.32;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = css('--sky-0'); ctx.fillRect(0, 0, W, H);
+  // faint grid every "nice" km
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const thin = Math.max(1, Math.min(2.2, 1.1 + 12 / MV.km)) * dpr;
+  const vis = mapBox.filter(m => m.a1 > MV.lat - halfLat && m.a0 < MV.lat + halfLat && m.o1 > MV.lon - halfLon && m.o0 < MV.lon + halfLon);
+  const proj = [];
+  if (MAPMODE === 'heat') {
+    const segs = HEATCOL.map(() => []);
+    vis.forEach(m => { const xy = m.r.track.map(P); proj.push({id: m.r.id, xy}); const cl = HEAT.cells[m.r.id];
+      for (let i = 1; i < xy.length; i++) segs[heatB(HEAT.cnt.get(cl[i]) || 1)].push(xy[i - 1], xy[i]); });
+    ctx.globalCompositeOperation = 'source-over';
+    segs.forEach((sg, b) => { if (!sg.length) return; ctx.globalAlpha = .95; ctx.strokeStyle = HEATCOL[b]; ctx.lineWidth = thin * (1 + b * .35); ctx.beginPath(); for (let i = 0; i < sg.length; i += 2) { ctx.moveTo(sg[i][0], sg[i][1]); ctx.lineTo(sg[i + 1][0], sg[i + 1][1]); } ctx.stroke(); });
+  } else
+  ['Wandern & Gehen', 'Radfahren', 'Laufen', 'Skateboard'].forEach(c => {
+    const cc = col(c);
+    vis.filter(m => m.r.cat === c).forEach(m => {
+      const xy = m.r.track.map(P); proj.push({id: m.r.id, xy});
+      // tiny tracks when zoomed far out: draw a dot so they stay visible
+      const spanPx = Math.max(m.a1 - m.a0, (m.o1 - m.o0) * k) * 111.32 * pxPerKm;
+      if (spanPx < 4 * dpr) { ctx.globalAlpha = .9; ctx.fillStyle = cc; const [x, y] = xy[0]; ctx.beginPath(); ctx.arc(x, y, 3 * dpr, 0, 7); ctx.fill(); return; }
+      [[thin * 3.5, .06], [thin, .5]].forEach(([w, al]) => { ctx.globalAlpha = al; ctx.strokeStyle = cc; ctx.lineWidth = w; ctx.beginPath(); xy.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); });
+    });
+  });
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.font = `500 ${12 * dpr}px "IBM Plex Mono", monospace`; ctx.textBaseline = 'alphabetic';
+  PLACES.forEach(([n, a, b, minKm]) => {
+    if (MV.km < minKm * .5 || (minKm === 0 && MV.km > 12) || (minKm > 0 && MV.km > minKm * 60)) return;
+    const [x, y] = P([a, b]); if (x < 0 || x > W || y < 0 || y > H) return;
+    ctx.fillStyle = css('--ink'); ctx.beginPath(); ctx.arc(x, y, 2.5 * dpr, 0, 7); ctx.fill();
+    ctx.fillStyle = css('--ink-2'); ctx.fillText(n, x + 7 * dpr, y - 6 * dpr);
+  });
+  // scale bar
+  const nice = [.2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(v => v * pxPerKm > 70 * dpr) || 1000;
+  const sx = 16 * dpr, sy = H - 16 * dpr;
+  ctx.strokeStyle = css('--ink-2'); ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + nice * pxPerKm, sy); ctx.stroke();
+  ctx.fillStyle = css('--ink-2'); ctx.fillText(nice < 1 ? `${nice * 1000} m` : `${de(nice)} km`, sx, sy - 7 * dpr);
+  mapState = {proj, W, H, dpr, pxPerKm, k};
+  const slider = document.getElementById('zoom');
+  slider.value = String(Math.round(1000 * (1 - Math.log(MV.km / ZMIN) / Math.log(ZMAX / ZMIN))));
+  document.getElementById('zoomVal').textContent = MV.km < 10 ? `${de(MV.km, 1)} km breit` : `${de(MV.km)} km breit`;
+  document.getElementById('mapNote').textContent = `${vis.length} von ${OK.length} Aktivitäten im Ausschnitt`;
+}
+function setView(lat, lon, km) { MV.lat = lat; MV.lon = lon; MV.km = Math.min(ZMAX, Math.max(ZMIN, km)); map(); }
+function zoomAt(f, cx, cy) {   // cx, cy in canvas px; keep that point fixed
+  const {W, H, pxPerKm, k} = mapState;
+  const lonAt = MV.lon + (cx - W / 2) / pxPerKm / (k * 111.32), latAt = MV.lat - (cy - H / 2) / pxPerKm / 111.32;
+  const km = Math.min(ZMAX, Math.max(ZMIN, MV.km * f)), r = km / MV.km;
+  MV.lon = lonAt - (lonAt - MV.lon) * r; MV.lat = latAt - (latAt - MV.lat) * r; MV.km = km; map();
+}
+function nearest(clientX, clientY) {
+  const cv = document.getElementById('map'), r = cv.getBoundingClientRect(), sc = mapState.W / r.width;
+  const mx = (clientX - r.left) * sc, my = (clientY - r.top) * sc; let best = null, bd = (12 * sc) ** 2;
+  mapState.proj.forEach(p => { for (let i = 0; i < p.xy.length; i++) { const [x1, y1] = p.xy[Math.max(0, i - 1)], [x2, y2] = p.xy[i]; const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1; let t = ((mx - x1) * dx + (my - y1) * dy) / L2; t = Math.max(0, Math.min(1, t)); const ex = x1 + t * dx - mx, ey = y1 + t * dy - my, d = ex * ex + ey * ey; if (d < bd) { bd = d; best = p; } } });
+  return best;
+}
+(() => {
+  const cv = document.getElementById('map'), box = cv.parentElement;
+  const ptrs = new Map(); let drag = null, pinch = null, moved = 0;
+  const toCv = (cx, cy) => { const r = cv.getBoundingClientRect(), sc = mapState.W / r.width; return [(cx - r.left) * sc, (cy - r.top) * sc]; };
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
+    if (ptrs.size === 1) drag = {x: e.clientX, y: e.clientY, lat: MV.lat, lon: MV.lon};
+    if (ptrs.size === 2) { const [p1, p2] = [...ptrs.values()]; pinch = {d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), km: MV.km}; drag = null; } });
+  cv.addEventListener('pointermove', e => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && ptrs.size === 2) { const [p1, p2] = [...ptrs.values()], d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]); const [cx, cy] = toCv((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2); zoomAt(pinch.km * pinch.d / d / MV.km, cx, cy); moved = 99; return; }
+    if (drag) { const r = cv.getBoundingClientRect(), sc = mapState.W / r.width, dx = (e.clientX - drag.x) * sc, dy = (e.clientY - drag.y) * sc; moved = Math.max(moved, Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y));
+      if (moved > 4) { MV.lon = drag.lon - dx / mapState.pxPerKm / (mapState.k * 111.32); MV.lat = drag.lat + dy / mapState.pxPerKm / 111.32; hideTip(box); map(); } return; }
+    const p = nearest(e.clientX, e.clientY); cv.style.cursor = p ? 'pointer' : 'grab';
+    if (p) { const r = BY[p.id], br = box.getBoundingClientRect(); showTip(box, `<b>${esc(r.name)}</b><br>${dDE(r.date)} · ${de(r.km, 1)} km`, e.clientX - br.left, e.clientY - br.top); } else hideTip(box);
+  });
+  const up = e => { ptrs.delete(e.pointerId);
+    if (drag && moved <= 4 && e.type === 'pointerup') { const p = nearest(e.clientX, e.clientY); if (p) { hideTip(box); showAct(p.id); } }
+    if (ptrs.size < 2) pinch = null; if (!ptrs.size) drag = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('pointerleave', () => { if (!ptrs.size) hideTip(box); });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const [cx, cy] = toCv(e.clientX, e.clientY); zoomAt(Math.exp(e.deltaY * .0015), cx, cy); }, {passive: false});
+  const slider = document.getElementById('zoom');
+  slider.addEventListener('input', () => { const f = 1 - slider.value / 1000; const km = ZMIN * Math.pow(ZMAX / ZMIN, f); MV.km = km; map(); });
+  document.getElementById('zoomIn').onclick = () => zoomAt(1 / 1.6, mapState.W / 2, mapState.H / 2);
+  document.getElementById('zoomOut').onclick = () => zoomAt(1.6, mapState.W / 2, mapState.H / 2);
+  document.querySelectorAll('#mapPresets button').forEach(b => b.onclick = () => { const [la, lo, km] = b.dataset.v.split(',').map(Number); setView(la, lo, km); });
+  document.querySelectorAll('#mapModes button').forEach(b => b.onclick = () => { MAPMODE = b.dataset.m; document.querySelectorAll('#mapModes button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); document.getElementById('heatLegend').hidden = MAPMODE !== 'heat'; map(); });
+})();
+
+// ---------- footer ----------
+const broken = ALL.filter(r => r.broken);
+document.getElementById('foot').innerHTML = `<span>Quelle: ${ALL.length} Strava-Exporte (GPX/FIT) plus die Hamburgtour aus der SkateGlow-Aufzeichnung. Alle „Fehler“-Aktivitäten sind entfernt.</span>
+  <span>Bereinigung: Punkte mit unplausiblen Sprüngen raus (Laufen über 26, Skateboard über 50, Rad über 60, Gehen über 10 km/h), Sprünge nach Pausen nur gezählt, wenn sie zu Fuß oder rollend möglich sind.${broken.length ? ` Nicht in den Summen: ${broken.map(r => `„${esc(r.name)}“ (${dDE(r.date)}, GPS-Spur unbrauchbar)`).join(', ')}.` : ''}</span>
+  <span>Bewegungszeit = Abschnitte über 4 km/h (Gehen über 1,5 km/h). „Im Dunkeln“ = Sonne tiefer als 6° unter dem Horizont. Werte können leicht von der Strava-App abweichen.</span>`;
+
+document.getElementById('mapLegend').innerHTML = CATS.map(c => `<span style="display:inline-flex;gap:7px;align-items:center"><span class="sw" style="background:var(${CV[c]})"></span>${c}</span>`).join('');
+function drawAll() { staticInit(); lamps(); monthly(); goal(); trends(); dayNight(); patterns(); journeys(); map(); }
+stars(); cards(); facts(); drawAll();
+let rz, lw = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { stars(); if (innerWidth !== lw) { lw = innerWidth; lamps(); monthly(); goal(); trends(); patterns(); dayNight(); journeys(); map(); } }, 150); });
+})();
+</script>
