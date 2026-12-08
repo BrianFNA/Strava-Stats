@@ -23,14 +23,68 @@ def parse_gpx(p):
         pts.append((ts, float(tp.get('lat')), float(tp.get('lon')), float(e) if e else None, float(hr) if hr else None))
     return name, typ, pts, root.get('creator', '')
 
+def _hav(a, b):
+    import math
+    la1, lo1, la2, lo2 = map(math.radians, (a[1], a[2], b[1], b[2]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371008.8 * math.asin(math.sqrt(h))
+
+def fill_missing_gps(pts, speed_only, watch_dist):
+    """Watches often get their first GPS fix late (or lose it at the end) while still measuring speed.
+    If the watch's own distance is clearly longer than the GPS track, the missing start/end is rebuilt
+    as a straight line at even pace (watch distance minus GPS distance),
+    continuing the first/last direction of travel."""
+    import math
+    if not pts or not watch_dist:
+        return pts, False
+    gps_dist = sum(_hav(pts[i - 1], pts[i]) for i in range(1, len(pts)))
+    if watch_dist < gps_dist * 1.02 or watch_dist - gps_dist < 30:
+        return pts, False
+    head = sorted([s_ for s_ in speed_only if s_[0] < pts[0][0]], key=lambda s_: -s_[0])
+    tail = sorted([s_ for s_ in speed_only if s_[0] > pts[-1][0]], key=lambda s_: s_[0])
+    missing = watch_dist - gps_dist
+    secs = (pts[0][0] - head[-1][0] if head else 0) + (tail[-1][0] - pts[-1][0] if tail else 0)
+    if secs <= 0:
+        return pts, False
+    v_fill = missing / secs   # the watch logs no speed without GPS, so spread the gap evenly
+    if v_fill > 7:            # faster than 25 km/h on foot: not a GPS start gap, leave it alone
+        return pts, False
+    def extend(anchor, away_from, samples):
+        # samples: [(ts, speed m/s, hr)] ordered by distance from the anchor (nearest first)
+        dy = (anchor[1] - away_from[1]) * 111320.0
+        dx = (anchor[2] - away_from[2]) * 111320.0 * math.cos(math.radians(anchor[1]))
+        n = math.hypot(dx, dy)
+        if n < 1:
+            return []
+        ux, uy = dx / n, dy / n
+        out = []; d = 0.0; prev_t = anchor[0]
+        for ts, v, hr in samples:
+            d += v_fill * abs(prev_t - ts); prev_t = ts
+            out.append((ts, anchor[1] + uy * d / 111320.0, anchor[2] + ux * d / (111320.0 * math.cos(math.radians(anchor[1]))), anchor[3], hr))
+        return out
+    def ref_point(seq):
+        return next((q for q in seq if _hav(seq[0], q) >= 30), seq[-1])
+    new_head = extend(pts[0], ref_point(pts), head)[::-1] if head else []
+    new_tail = extend(pts[-1], ref_point(pts[::-1]), tail) if tail else []
+    if not new_head and not new_tail:
+        return pts, False
+    return new_head + pts + new_tail, True
+
 def parse_fit(p):
-    pts = []; sport = None; sub = None
+    pts = []; sport = None; sub = None; speed_only = []; watch_dist = None
     with fitdecode.FitReader(p) as fr:
         for fr_ in fr:
             if not isinstance(fr_, fitdecode.FitDataMessage):
                 continue
+            if fr_.name == 'session':
+                for f in fr_.fields:
+                    if f.name == 'total_distance' and isinstance(f.value, (int, float)) and f.value: watch_dist = float(f.value)
             if fr_.name == 'record':
                 d = {f.name: f.value for f in fr_.fields}
+                if d.get('timestamp') is not None and d.get('position_lat') is None:
+                    v = d.get('enhanced_speed')
+                    if v is None: v = d.get('speed')
+                    if isinstance(v, (int, float)): speed_only.append((d['timestamp'].timestamp(), float(v), d.get('heart_rate') or None))
                 if d.get('position_lat') is None or d.get('timestamp') is None:
                     continue
                 lat = d['position_lat'] * 180 / 2**31
@@ -42,7 +96,9 @@ def parse_fit(p):
                 for f in fr_.fields:
                     if f.name == 'sport' and f.value is not None: sport = f.value
                     if f.name == 'sub_sport' and f.value is not None: sub = f.value
-    return '', f'{sport}/{sub}', pts, 'fit'
+    pts.sort(key=lambda x: x[0])
+    pts, fixed = fill_missing_gps(pts, speed_only, watch_dist)
+    return '', f'{sport}/{sub}', pts, 'fit (korrigiert: GPS-Lücke ergänzt)' if fixed else 'fit'
 
 # Zip archives inside activities/ are unpacked first, so many files can be uploaded as one.
 import zipfile
@@ -86,8 +142,9 @@ for p in sorted(_files, key=os.path.basename):
 # Preference: corrected/edited export > more track points.
 def _rank(a):
     c = a['creator'].lower()
+    auto = c.startswith('fit (korrigiert')   # gap filled by this pipeline
     edited = any(k in c for k in ('korrig', 'korrektur', 'flickzeug', 'routen-editor', 'repair'))
-    return (edited, len(a['pts']))
+    return (2 if edited and not auto else 1 if auto else 0, len(a['pts']))
 
 def _overlap(a, b):
     a0, a1 = a['pts'][0][0], a['pts'][-1][0]; b0, b1 = b['pts'][0][0], b['pts'][-1][0]
