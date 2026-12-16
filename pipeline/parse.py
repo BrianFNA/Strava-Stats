@@ -1,4 +1,4 @@
-import os, sys, glob, pickle, re, hashlib
+import os, sys, glob, pickle, re, hashlib, math
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import fitdecode
@@ -24,16 +24,57 @@ def parse_gpx(p):
     return name, typ, pts, root.get('creator', '')
 
 def _hav(a, b):
-    import math
     la1, lo1, la2, lo2 = map(math.radians, (a[1], a[2], b[1], b[2]))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 2 * 6371008.8 * math.asin(math.sqrt(h))
+
+def fill_stuck_gps(pts, watch_dist):
+    """GPS sometimes freezes mid-run while the watch keeps counting (speed > 1.5 m/s, position unchanged).
+    The distance the watch counted there is put back as a short out-and-back along the direction of travel,
+    so the map stays on the road and the total gets closer to the watch. Never adds more than the watch's surplus.
+    pts entries here carry the watch speed as 6th element."""
+    if not pts or not watch_dist:
+        return pts, False
+    gps_dist = sum(_hav(pts[i - 1], pts[i]) for i in range(1, len(pts)))
+    budget = watch_dist - gps_dist
+    if budget < 30:
+        return pts, False
+    runs = []; i = 1
+    while i < len(pts):
+        if _hav(pts[i - 1], pts[i]) < 0.3 and pts[i][5] > 1.5:
+            j = i
+            while j + 1 < len(pts) and _hav(pts[j], pts[j + 1]) < 0.3 and pts[j + 1][5] > 1.5:
+                j += 1
+            if j - i + 1 >= 3:
+                runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    if not runs:
+        return pts, False
+    want = sum(sum(pts[k][5] for k in range(a, b + 1)) for a, b in runs)
+    scale = min(1.0, budget / want) if want > 0 else 0
+    out = list(pts)
+    for a, b in runs:
+        anchor = pts[a - 1]
+        ref = next((q for q in pts[b + 1:] if _hav(anchor, q) >= 15), None) or next((q for q in reversed(pts[:a - 1]) if _hav(anchor, q) >= 15), None)
+        if ref is None:
+            continue
+        dy = (ref[1] - anchor[1]) * 111320.0; dx = (ref[2] - anchor[2]) * 111320.0 * math.cos(math.radians(anchor[1]))
+        n = math.hypot(dx, dy); ux, uy = dx / n, dy / n
+        total = sum(pts[k][5] for k in range(a, b + 1)) * scale
+        d = 0.0
+        for k in range(a, b + 1):
+            d += pts[k][5] * scale
+            off = d if d <= total / 2 else total - d          # forward, then back to where GPS resumes
+            p = pts[k]
+            out[k] = (p[0], anchor[1] + uy * off / 111320.0, anchor[2] + ux * off / (111320.0 * math.cos(math.radians(anchor[1]))), p[3], p[4], p[5])
+    return out, True
 
 def fill_missing_gps(pts, speed_only, watch_dist, watch_gps_part=None):
     """Watches often get their first GPS fix late (or lose it at the end) while still measuring speed.
     If the watch's own distance is longer than the GPS track, the missing start/end is rebuilt
     as a straight line at even pace, continuing the first/last direction of travel."""
-    import math
     if not pts or not watch_dist:
         return pts, False
     gps_dist = sum(_hav(pts[i - 1], pts[i]) for i in range(1, len(pts)))
@@ -44,9 +85,8 @@ def fill_missing_gps(pts, speed_only, watch_dist, watch_gps_part=None):
     secs = (pts[0][0] - head[-1][0] if head else 0) + (tail[-1][0] - pts[-1][0] if tail else 0)
     if secs <= 0:
         return pts, False
-    # Usually the whole difference to the watch is the missing start. If that would mean an implausible
-    # pace, part of the difference was lost mid-run (stuck GPS): then fill only what the watch itself
-    # counted outside its GPS part (watch total minus its own speed sum while it had GPS).
+    # Usually the whole remaining difference to the watch is the missing start. If that would mean an
+    # implausible pace, fill only what the watch itself counted outside its GPS part.
     v_fill = (watch_dist - gps_dist) / secs
     if v_fill > 7 and watch_gps_part:
         v_fill = (watch_dist - watch_gps_part) / secs
@@ -86,23 +126,26 @@ def parse_fit(p):
                 d = {f.name: f.value for f in fr_.fields}
                 v = d.get('enhanced_speed')
                 if v is None: v = d.get('speed')
+                v = float(v) if isinstance(v, (int, float)) else None
                 if d.get('timestamp') is not None and d.get('position_lat') is None:
-                    if isinstance(v, (int, float)): speed_only.append((d['timestamp'].timestamp(), float(v), d.get('heart_rate') or None))
+                    if v is not None: speed_only.append((d['timestamp'].timestamp(), v, d.get('heart_rate') or None))
                 if d.get('position_lat') is None or d.get('timestamp') is None:
                     continue
-                if isinstance(v, (int, float)): gps_speed_sum += float(v)
+                if v is not None: gps_speed_sum += v
                 lat = d['position_lat'] * 180 / 2**31
                 lon = d['position_long'] * 180 / 2**31
                 ele = d.get('enhanced_altitude') or d.get('altitude')
                 hr = d.get('heart_rate')
-                pts.append((d['timestamp'].timestamp(), lat, lon, ele, hr))
+                pts.append((d['timestamp'].timestamp(), lat, lon, ele, hr, v or 0.0))
             elif fr_.name in ('sport', 'session'):
                 for f in fr_.fields:
                     if f.name == 'sport' and f.value is not None: sport = f.value
                     if f.name == 'sub_sport' and f.value is not None: sub = f.value
     pts.sort(key=lambda x: x[0])
+    pts, fixed_mid = fill_stuck_gps(pts, watch_dist)
+    pts = [q[:5] for q in pts]
     pts, fixed = fill_missing_gps(pts, speed_only, watch_dist, gps_speed_sum or None)
-    return '', f'{sport}/{sub}', pts, 'fit (korrigiert: GPS-Lücke ergänzt)' if fixed else 'fit'
+    return '', f'{sport}/{sub}', pts, 'fit (korrigiert: GPS-Lücke ergänzt)' if (fixed or fixed_mid) else 'fit'
 
 # Zip archives inside activities/ are unpacked first, so many files can be uploaded as one.
 import zipfile
