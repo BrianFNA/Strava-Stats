@@ -29,25 +29,28 @@ def _hav(a, b):
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 2 * 6371008.8 * math.asin(math.sqrt(h))
 
-def fill_missing_gps(pts, speed_only, watch_dist):
+def fill_missing_gps(pts, speed_only, watch_dist, watch_gps_part=None):
     """Watches often get their first GPS fix late (or lose it at the end) while still measuring speed.
-    If the watch's own distance is clearly longer than the GPS track, the missing start/end is rebuilt
-    as a straight line at even pace (watch distance minus GPS distance),
-    continuing the first/last direction of travel."""
+    If the watch's own distance is longer than the GPS track, the missing start/end is rebuilt
+    as a straight line at even pace, continuing the first/last direction of travel."""
     import math
     if not pts or not watch_dist:
         return pts, False
     gps_dist = sum(_hav(pts[i - 1], pts[i]) for i in range(1, len(pts)))
-    if watch_dist < gps_dist * 1.02 or watch_dist - gps_dist < 30:
+    if watch_dist - gps_dist < 30:
         return pts, False
     head = sorted([s_ for s_ in speed_only if s_[0] < pts[0][0]], key=lambda s_: -s_[0])
     tail = sorted([s_ for s_ in speed_only if s_[0] > pts[-1][0]], key=lambda s_: s_[0])
-    missing = watch_dist - gps_dist
     secs = (pts[0][0] - head[-1][0] if head else 0) + (tail[-1][0] - pts[-1][0] if tail else 0)
     if secs <= 0:
         return pts, False
-    v_fill = missing / secs   # the watch logs no speed without GPS, so spread the gap evenly
-    if v_fill > 7:            # faster than 25 km/h on foot: not a GPS start gap, leave it alone
+    # Usually the whole difference to the watch is the missing start. If that would mean an implausible
+    # pace, part of the difference was lost mid-run (stuck GPS): then fill only what the watch itself
+    # counted outside its GPS part (watch total minus its own speed sum while it had GPS).
+    v_fill = (watch_dist - gps_dist) / secs
+    if v_fill > 7 and watch_gps_part:
+        v_fill = (watch_dist - watch_gps_part) / secs
+    if v_fill > 7 or v_fill * secs < 30:
         return pts, False
     def extend(anchor, away_from, samples):
         # samples: [(ts, speed m/s, hr)] ordered by distance from the anchor (nearest first)
@@ -71,7 +74,7 @@ def fill_missing_gps(pts, speed_only, watch_dist):
     return new_head + pts + new_tail, True
 
 def parse_fit(p):
-    pts = []; sport = None; sub = None; speed_only = []; watch_dist = None
+    pts = []; sport = None; sub = None; speed_only = []; watch_dist = None; gps_speed_sum = 0.0
     with fitdecode.FitReader(p) as fr:
         for fr_ in fr:
             if not isinstance(fr_, fitdecode.FitDataMessage):
@@ -81,12 +84,13 @@ def parse_fit(p):
                     if f.name == 'total_distance' and isinstance(f.value, (int, float)) and f.value: watch_dist = float(f.value)
             if fr_.name == 'record':
                 d = {f.name: f.value for f in fr_.fields}
+                v = d.get('enhanced_speed')
+                if v is None: v = d.get('speed')
                 if d.get('timestamp') is not None and d.get('position_lat') is None:
-                    v = d.get('enhanced_speed')
-                    if v is None: v = d.get('speed')
                     if isinstance(v, (int, float)): speed_only.append((d['timestamp'].timestamp(), float(v), d.get('heart_rate') or None))
                 if d.get('position_lat') is None or d.get('timestamp') is None:
                     continue
+                if isinstance(v, (int, float)): gps_speed_sum += float(v)
                 lat = d['position_lat'] * 180 / 2**31
                 lon = d['position_long'] * 180 / 2**31
                 ele = d.get('enhanced_altitude') or d.get('altitude')
@@ -97,7 +101,7 @@ def parse_fit(p):
                     if f.name == 'sport' and f.value is not None: sport = f.value
                     if f.name == 'sub_sport' and f.value is not None: sub = f.value
     pts.sort(key=lambda x: x[0])
-    pts, fixed = fill_missing_gps(pts, speed_only, watch_dist)
+    pts, fixed = fill_missing_gps(pts, speed_only, watch_dist, gps_speed_sum or None)
     return '', f'{sport}/{sub}', pts, 'fit (korrigiert: GPS-Lücke ergänzt)' if fixed else 'fit'
 
 # Zip archives inside activities/ are unpacked first, so many files can be uploaded as one.
