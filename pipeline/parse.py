@@ -78,7 +78,7 @@ def fill_missing_gps(pts, speed_only, watch_dist, watch_gps_part=None):
     if not pts or not watch_dist:
         return pts, False
     gps_dist = sum(_hav(pts[i - 1], pts[i]) for i in range(1, len(pts)))
-    if watch_dist - gps_dist < 30:
+    if watch_dist - gps_dist < 2:
         return pts, False
     head = sorted([s_ for s_ in speed_only if s_[0] < pts[0][0]], key=lambda s_: -s_[0])
     tail = sorted([s_ for s_ in speed_only if s_[0] > pts[-1][0]], key=lambda s_: s_[0])
@@ -90,7 +90,7 @@ def fill_missing_gps(pts, speed_only, watch_dist, watch_gps_part=None):
     v_fill = (watch_dist - gps_dist) / secs
     if v_fill > 7 and watch_gps_part:
         v_fill = (watch_dist - watch_gps_part) / secs
-    if v_fill > 7 or v_fill * secs < 30:
+    if v_fill > 7 or v_fill * secs < 2:
         return pts, False
     def extend(anchor, away_from, samples):
         # samples: [(ts, speed m/s, hr)] ordered by distance from the anchor (nearest first)
