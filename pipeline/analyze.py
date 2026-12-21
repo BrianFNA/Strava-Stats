@@ -186,7 +186,14 @@ for a in acts:
     cuts = [0]
     for i in range(1, len(pts)):
         dt = t[i] - t[i-1]; s_ = cd[i] - cd[i-1]
-        if dt > 10 and s_ / dt * 3.6 > GAPCAP[c]: cuts.append(i)
+        if dt > 10 and s_ / dt * 3.6 > GAPCAP[c]:
+            # short GPS hiccup (a few seconds of lag, then a catch-up jump): judge it over +-60 s around
+            # the gap instead; if the pace there is plausible the timing is fine and nothing is cut
+            if dt <= 30:
+                k0 = max(0, bisect.bisect_left(t, t[i-1] - 60)); k1 = min(len(t) - 1, bisect.bisect_right(t, t[i] + 60) - 1)
+                if t[k1] > t[k0] and (cd[k1] - cd[k0]) / (t[k1] - t[k0]) * 3.6 <= GAPCAP[c]:
+                    continue
+            cuts.append(i)
     cuts.append(len(pts))
     pieces = [(t[a_:b_], cd[a_:b_]) for a_, b_ in zip(cuts[:-1], cuts[1:]) if b_ - a_ > 1]
     def per_piece(fn, agg):
